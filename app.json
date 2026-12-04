@@ -8,7 +8,10 @@
     "scheme": "hrismobileapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "HRIS menggunakan Face ID untuk memverifikasi absensi Anda."
+      }
     },
     "android": {
       "adaptiveIcon": {
