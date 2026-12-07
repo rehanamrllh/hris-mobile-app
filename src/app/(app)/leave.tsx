@@ -202,7 +202,11 @@ export function LeaveContent() {
           <Text style={styles.sectionTitle}>Pengajuan Saya</Text>
           <Pressable
             accessibilityRole="button"
-            style={styles.primaryButton}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              pressed && styles.buttonPressed,
+              isSaving && styles.buttonDisabled,
+            ]}
             onPress={openCreateForm}
             disabled={isSaving}
           >
@@ -214,6 +218,8 @@ export function LeaveContent() {
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{errorMessage}</Text>
             <Pressable
+              accessibilityRole="button"
+              style={({ pressed }) => pressed && styles.textButtonPressed}
               onPress={() => {
                 setIsLoading(true);
                 void loadRequests();
@@ -263,7 +269,11 @@ export function LeaveContent() {
                     accessibilityRole="button"
                     onPress={() => openEditForm(request)}
                     disabled={isSaving}
-                    style={styles.secondaryButton}
+                    style={({ pressed }) => [
+                      styles.secondaryButton,
+                      pressed && styles.secondaryButtonPressed,
+                      isSaving && styles.buttonDisabled,
+                    ]}
                   >
                     <Text style={styles.secondaryButtonText}>Edit</Text>
                   </Pressable>
@@ -271,7 +281,11 @@ export function LeaveContent() {
                     accessibilityRole="button"
                     onPress={() => handleDelete(request)}
                     disabled={isSaving}
-                    style={styles.deleteButton}
+                    style={({ pressed }) => [
+                      styles.deleteButton,
+                      pressed && styles.deleteButtonPressed,
+                      isSaving && styles.buttonDisabled,
+                    ]}
                   >
                     <Text style={styles.deleteButtonText}>Hapus</Text>
                   </Pressable>
@@ -338,14 +352,24 @@ export function LeaveContent() {
 
               <View style={styles.modalActions}>
                 <Pressable
-                  style={[styles.modalButton, styles.cancelButton]}
+                  style={({ pressed }) => [
+                    styles.modalButton,
+                    styles.cancelButton,
+                    pressed && styles.cancelButtonPressed,
+                    isSaving && styles.buttonDisabled,
+                  ]}
                   onPress={() => setFormVisible(false)}
                   disabled={isSaving}
                 >
                   <Text style={styles.cancelText}>Batal</Text>
                 </Pressable>
                 <Pressable
-                  style={[styles.modalButton, styles.saveButton]}
+                  style={({ pressed }) => [
+                    styles.modalButton,
+                    styles.saveButton,
+                    pressed && styles.primaryButtonPressed,
+                    isSaving && styles.buttonDisabled,
+                  ]}
                   onPress={() => void handleSave()}
                   disabled={isSaving}
                 >
@@ -380,7 +404,7 @@ const styles = StyleSheet.create({
   header: { backgroundColor: "#1E1B4B", padding: 20 },
   title: { color: "#FFFFFF", fontSize: 22, fontWeight: "700" },
   subtitle: { color: "#C7D2FE", fontSize: 13, marginTop: 4 },
-  content: { flex: 1, paddingHorizontal: 16, paddingTop: 18 },
+  content: { flex: 1, paddingHorizontal: 20, paddingTop: 8 },
   actionsRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -390,9 +414,11 @@ const styles = StyleSheet.create({
   sectionTitle: { color: "#111827", fontSize: 18, fontWeight: "700" },
   primaryButton: {
     backgroundColor: "#4F46E5",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: 10,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
   },
   primaryButtonText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
   loader: { marginTop: 48 },
@@ -421,9 +447,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 14,
   },
-  secondaryButton: { backgroundColor: "#EEF2FF", borderRadius: 7, paddingHorizontal: 14, paddingVertical: 8 },
+  secondaryButton: { backgroundColor: "#E0E7FF", borderRadius: 8, minHeight: 40, paddingHorizontal: 16, justifyContent: "center" },
   secondaryButtonText: { color: "#3730A3", fontWeight: "700" },
-  deleteButton: { backgroundColor: "#FEE2E2", borderRadius: 7, paddingHorizontal: 14, paddingVertical: 8 },
+  deleteButton: { backgroundColor: "#FEE2E2", borderRadius: 8, minHeight: 40, paddingHorizontal: 16, justifyContent: "center" },
   deleteButtonText: { color: "#991B1B", fontWeight: "700" },
   emptyCard: {
     marginTop: 22,
@@ -463,8 +489,15 @@ const styles = StyleSheet.create({
   reasonInput: { height: 84, textAlignVertical: "top" },
   modalActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 20 },
   modalButton: { borderRadius: 8, paddingHorizontal: 16, paddingVertical: 11 },
-  cancelButton: { backgroundColor: "#F3F4F6" },
+  cancelButton: { backgroundColor: "#E5E7EB" },
   cancelText: { color: "#374151", fontWeight: "700" },
-  saveButton: { backgroundColor: "#4F46E5" },
+  saveButton: { backgroundColor: "#4F46E5", minHeight: 44, justifyContent: "center" },
   saveText: { color: "#FFFFFF", fontWeight: "700" },
+  buttonPressed: { opacity: 0.88 },
+  primaryButtonPressed: { backgroundColor: "#4338CA" },
+  secondaryButtonPressed: { backgroundColor: "#C7D2FE" },
+  deleteButtonPressed: { backgroundColor: "#FECACA" },
+  cancelButtonPressed: { backgroundColor: "#D1D5DB" },
+  textButtonPressed: { opacity: 0.65 },
+  buttonDisabled: { opacity: 0.55 },
 });

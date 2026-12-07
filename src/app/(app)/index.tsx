@@ -2,12 +2,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
 import { LeaveContent } from "@/app/(app)/leave";
-import {
-  clockIn,
-  clockOut,
-  getMyAttendanceRecords,
-  type AttendanceRecord,
-} from "@/services/attendanceApi";
+import { AttendanceScreen } from "@/features/attendance/AttendanceScreen";
 import {
   canAccessEmployeeDirectory,
   getAccessRole,
@@ -131,14 +126,6 @@ export default function HRISApp() {
   const [selectedDivision, setSelectedDivision] = useState("All");
   const [isLoading, setIsLoading] = useState(canAccessDirectory);
 
-  const [attendanceLogs, setAttendanceLogs] = useState<AttendanceRecord[]>([]);
-  const [activeAttendanceId, setActiveAttendanceId] = useState<string | null>(
-    null,
-  );
-  const [isCheckedIn, setIsCheckedIn] = useState(false);
-  const [checkInTime, setCheckInTime] = useState<string | null>(null);
-  const [currentTime, setCurrentTime] = useState(new Date());
-
   const [addEmpModalVisible, setAddEmpModalVisible] = useState(false);
   const [newEmpName, setNewEmpName] = useState("");
   const [newEmpRole, setNewEmpRole] = useState("");
@@ -180,49 +167,6 @@ export default function HRISApp() {
     void loadExternalEmployees();
     return () => controller.abort();
   }, [canAccessDirectory]);
-
-  useEffect(() => {
-    if (activeTab !== "attendance") {
-      return;
-    }
-
-    void getMyAttendanceRecords()
-      .then((records) => {
-        setAttendanceLogs(records);
-        const today = new Date().toISOString().slice(0, 10);
-        const activeRecord = records.find(
-          (record) => record.work_date === today && record.check_out === null,
-        );
-        setActiveAttendanceId(activeRecord?.id ?? null);
-        if (activeRecord) {
-          setIsCheckedIn(true);
-          setCheckInTime(
-            new Date(activeRecord.check_in).toLocaleTimeString("id-ID", {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          );
-        }
-      })
-      .catch((error: unknown) => {
-        Alert.alert(
-          "Gagal Memuat Presensi",
-          error instanceof Error ? error.message : "Terjadi kesalahan.",
-        );
-      });
-
-    const initialClockUpdate = setTimeout(() => {
-      setCurrentTime(new Date());
-    }, 0);
-    const clockInterval = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-
-    return () => {
-      clearTimeout(initialClockUpdate);
-      clearInterval(clockInterval);
-    };
-  }, [activeTab]);
 
   const divisions = [
     "All",
@@ -272,52 +216,6 @@ export default function HRISApp() {
       .join("")
       .substring(0, 2)
       .toUpperCase();
-  };
-
-  const handleClockToggle = async () => {
-    const now = new Date();
-    const timeString = now.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-
-    try {
-      if (!isCheckedIn) {
-        const isLate =
-          now.getHours() > 8 ||
-          (now.getHours() === 8 && now.getMinutes() > 30);
-        const status = isLate ? "Terlambat" : "Tepat Waktu";
-        const record = await clockIn(status);
-        setActiveAttendanceId(record.id);
-        setIsCheckedIn(true);
-        setCheckInTime(timeString);
-        setAttendanceLogs((current) => [
-          record,
-          ...current.filter((item) => item.id !== record.id),
-        ]);
-        Alert.alert(
-          "Presensi Berhasil",
-          `Anda telah Check-In pada pukul ${timeString}`,
-        );
-      } else if (activeAttendanceId) {
-        const record = await clockOut(activeAttendanceId);
-        setIsCheckedIn(false);
-        setActiveAttendanceId(null);
-        setCheckInTime(null);
-        setAttendanceLogs((current) =>
-          current.map((item) => (item.id === record.id ? record : item)),
-        );
-        Alert.alert(
-          "Presensi Berhasil",
-          `Anda telah Check-Out pada pukul ${timeString}`,
-        );
-      }
-    } catch (error: unknown) {
-      Alert.alert(
-        "Presensi Gagal",
-        error instanceof Error ? error.message : "Terjadi kesalahan.",
-      );
-    }
   };
 
   const handleAddEmployee = () => {
@@ -462,9 +360,6 @@ export default function HRISApp() {
             <Text style={styles.headerTitle}>HRIS Mobile App</Text>
             <Text style={styles.headerSubtitle}>
               Employee Management System
-              {externalApiCount > 0
-                ? ` • ${externalApiCount} data dari API`
-                : ""}
             </Text>
           </View>
           {canAccessDirectory ? (
@@ -635,108 +530,7 @@ export default function HRISApp() {
           </>
         )}
         {activeTab === "attendance" && (
-          <ScrollView contentContainerStyle={styles.scrollContent}>
-            <View style={styles.clockCard}>
-              <Text style={styles.clockCardTitle}>
-                Presensi Harian Hari Ini
-              </Text>
-              <Text style={styles.clockCardSubtitle}>
-                {new Date().toLocaleDateString("id-ID", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
-              </Text>
-              <Text style={styles.liveClockLabel}>Waktu Saat Ini</Text>
-              <Text style={styles.liveClock}>
-                {currentTime.toLocaleTimeString("id-ID", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  second: "2-digit",
-                })}
-              </Text>
-
-              <View style={styles.clockStatusBox}>
-                <Text style={styles.clockStatusLabel}>Status Presensi</Text>
-                <Text
-                  style={[
-                    styles.clockStatusValue,
-                    { color: isCheckedIn ? "#10B981" : "#6B7280" },
-                  ]}
-                >
-                  {isCheckedIn
-                    ? `Sudah Check-In (${checkInTime})`
-                    : "Belum Check-In"}
-                </Text>
-              </View>
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.clockButton,
-                  {
-                    backgroundColor: isCheckedIn ? "#EF4444" : "#10B981",
-                    transform: [{ scale: pressed ? 0.97 : 1 }],
-                  },
-                ]}
-                onPress={handleClockToggle}
-              >
-                <Text style={styles.clockButtonText}>
-                  {isCheckedIn ? "CLOCK OUT (PULANG)" : "CLOCK IN (MASUK)"}
-                </Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.sectionHeaderTitle}>Riwayat Presensi</Text>
-            {attendanceLogs.map((log) => (
-              <View key={log.id} style={styles.logCard}>
-                <View style={styles.logInfo}>
-                  <Text style={styles.logDate}>
-                    {new Date(`${log.work_date}T00:00:00`).toLocaleDateString(
-                      "id-ID",
-                      { day: "2-digit", month: "short", year: "numeric" },
-                    )}
-                  </Text>
-                  <Text style={styles.logTime}>
-                    Masuk:{" "}
-                    {new Date(log.check_in).toLocaleTimeString("id-ID", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                    {" • "}
-                    Keluar:{" "}
-                    {log.check_out
-                      ? new Date(log.check_out).toLocaleTimeString("id-ID", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })
-                      : "Belum"}
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.logStatusBadge,
-                    {
-                      backgroundColor:
-                        log.status === "Tepat Waktu" ? "#DEF7EC" : "#FDE8E8",
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.logStatusText,
-                      {
-                        color:
-                          log.status === "Tepat Waktu" ? "#03543F" : "#9B1C1C",
-                      },
-                    ]}
-                  >
-                    {log.status}
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </ScrollView>
+          <AttendanceScreen />
         )}
         {activeTab === "leave" && (
           <View style={styles.leaveTabContainer}>

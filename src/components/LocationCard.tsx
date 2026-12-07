@@ -1,12 +1,10 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type * as Location from 'expo-location';
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { useDeviceLocation } from '@/hooks/useDeviceLocation';
 
 type LocationCardProps = {
-  onLocationFetched: (location: Location.LocationObject) => void;
+  onLocationFetched: (location: Location.LocationObject | null) => void;
 };
 
 export function LocationCard({ onLocationFetched }: LocationCardProps) {
@@ -15,19 +13,17 @@ export function LocationCard({ onLocationFetched }: LocationCardProps) {
   const handleGetLocation = async () => {
     const fetchedLocation = await getCurrentLocation();
 
-    if (fetchedLocation) {
-      onLocationFetched(fetchedLocation);
-    }
+    onLocationFetched(fetchedLocation);
   };
 
   return (
-    <ThemedView style={styles.card}>
-      <ThemedText type="subtitle" style={styles.title}>
+    <View style={styles.card}>
+      <Text style={styles.title}>
         Lokasi Kehadiran
-      </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.description}>
+      </Text>
+      <Text style={styles.description}>
         Ambil koordinat perangkat Anda untuk mencatat lokasi kehadiran.
-      </ThemedText>
+      </Text>
 
       <Pressable
         accessibilityRole="button"
@@ -42,48 +38,56 @@ export function LocationCard({ onLocationFetched }: LocationCardProps) {
         {isLoading ? (
           <ActivityIndicator color="#ffffff" />
         ) : (
-          <ThemedText style={styles.buttonText}>Ambil Lokasi</ThemedText>
+          <Text style={styles.buttonText}>Ambil Lokasi</Text>
         )}
       </Pressable>
 
-      {errorMsg && <ThemedText style={styles.error}>{errorMsg}</ThemedText>}
+      {errorMsg && <Text style={styles.error}>{errorMsg}</Text>}
 
       {location && (
         <View style={styles.coordinates}>
-          <ThemedText>Latitude: {location.coords.latitude}</ThemedText>
-          <ThemedText>Longitude: {location.coords.longitude}</ThemedText>
-          <ThemedText>
+          <Text style={styles.coordinateText}>Latitude: {location.coords.latitude}</Text>
+          <Text style={styles.coordinateText}>Longitude: {location.coords.longitude}</Text>
+          <Text style={styles.coordinateText}>
             Akurasi: {location.coords.accuracy ?? 'Tidak diketahui'} m
-          </ThemedText>
+          </Text>
         </View>
       )}
-    </ThemedView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
+    backgroundColor: '#ffffff',
     borderRadius: 16,
     padding: 20,
     gap: 12,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    elevation: 2,
   },
   title: {
+    color: '#1F2937',
     fontSize: 22,
     lineHeight: 28,
+    fontWeight: '700',
   },
   description: {
+    color: '#6B7280',
     marginBottom: 4,
+    fontSize: 13,
   },
   button: {
     minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 10,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#4F46E5',
     paddingHorizontal: 16,
   },
   buttonPressed: {
-    opacity: 0.8,
+    backgroundColor: '#4338CA',
   },
   buttonDisabled: {
     opacity: 0.6,
@@ -94,6 +98,10 @@ const styles = StyleSheet.create({
   },
   error: {
     color: '#dc2626',
+  },
+  coordinateText: {
+    color: '#374151',
+    fontSize: 14,
   },
   coordinates: {
     gap: 4,
