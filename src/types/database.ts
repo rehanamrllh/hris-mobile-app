@@ -50,6 +50,10 @@ export interface Database {
           check_in: string;
           check_out: string | null;
           status: "Tepat Waktu" | "Terlambat";
+          latitude: number | null;
+          longitude: number | null;
+          accuracy: number | null;
+          auth_method: string | null;
           created_at: string;
         };
         Insert: {
@@ -59,6 +63,10 @@ export interface Database {
           check_in: string;
           check_out?: string | null;
           status: "Tepat Waktu" | "Terlambat";
+          latitude?: number | null;
+          longitude?: number | null;
+          accuracy?: number | null;
+          auth_method?: string | null;
           created_at?: string;
         };
         Update: {
@@ -68,6 +76,10 @@ export interface Database {
           check_in?: string;
           check_out?: string | null;
           status?: "Tepat Waktu" | "Terlambat";
+          latitude?: number | null;
+          longitude?: number | null;
+          accuracy?: number | null;
+          auth_method?: string | null;
           created_at?: string;
         };
         Relationships: [];

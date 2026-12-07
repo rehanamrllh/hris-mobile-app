@@ -1,13 +1,16 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
 import { useBiometricAuth, type BiometricType } from '@/hooks/useBiometricAuth';
 
 type BiometricVerifyButtonProps = {
   onVerified: (biometricType: BiometricType) => void;
+  onVerificationReset: () => void;
 };
 
-export function BiometricVerifyButton({ onVerified }: BiometricVerifyButtonProps) {
+export function BiometricVerifyButton({
+  onVerified,
+  onVerificationReset,
+}: BiometricVerifyButtonProps) {
   const {
     biometricType,
     isAvailable,
@@ -18,6 +21,10 @@ export function BiometricVerifyButton({ onVerified }: BiometricVerifyButtonProps
   } = useBiometricAuth({ onVerified });
 
   const isDisabled = isChecking || isAuthenticating || !isAvailable;
+  const handleAuthenticate = async () => {
+    onVerificationReset();
+    await authenticate();
+  };
   const label = isChecking
     ? 'Memeriksa biometrik...'
     : isAuthenticating
@@ -32,7 +39,7 @@ export function BiometricVerifyButton({ onVerified }: BiometricVerifyButtonProps
         accessibilityRole="button"
         accessibilityState={{ disabled: isDisabled }}
         disabled={isDisabled}
-        onPress={() => void authenticate()}
+        onPress={() => void handleAuthenticate()}
         style={({ pressed }) => [
           styles.button,
           pressed && styles.buttonPressed,
@@ -42,11 +49,11 @@ export function BiometricVerifyButton({ onVerified }: BiometricVerifyButtonProps
         {isAuthenticating ? (
           <ActivityIndicator color="#ffffff" />
         ) : (
-          <ThemedText style={styles.buttonText}>{label}</ThemedText>
+          <Text style={styles.buttonText}>{label}</Text>
         )}
       </Pressable>
 
-      {errorMessage && <ThemedText style={styles.error}>{errorMessage}</ThemedText>}
+      {errorMessage && <Text style={styles.error}>{errorMessage}</Text>}
     </View>
   );
 }
@@ -60,11 +67,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 10,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#4F46E5',
     paddingHorizontal: 16,
   },
   buttonPressed: {
-    opacity: 0.8,
+    backgroundColor: '#4338CA',
   },
   buttonDisabled: {
     opacity: 0.6,
