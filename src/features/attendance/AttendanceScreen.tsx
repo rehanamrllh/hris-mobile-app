@@ -3,10 +3,12 @@ import type * as Location from "expo-location";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 
@@ -14,12 +16,32 @@ import { BiometricVerifyButton } from "@/components/BiometricVerifyButton";
 import { LocationCard } from "@/components/LocationCard";
 import { useAuth } from "@/context/AuthContext";
 import {
+  cancelScheduledNotification,
+  getScheduledAttendanceReminders,
+  scheduleDailyNotification,
+  type ScheduledAttendanceReminder,
+} from "@/lib/localNotificationService";
+import {
   clockOut,
   getAttendanceRecords,
   submitCheckIn,
   type AttendanceRecord,
 } from "@/services/attendanceService";
 import type { BiometricType } from "@/hooks/useBiometricAuth";
+
+type AttendanceReminderType = ScheduledAttendanceReminder["type"];
+
+function parseReminderTime(value: string): { hour: number; minute: number } | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  if (!match) {
+    return null;
+  }
+
+  return {
+    hour: Number(match[1]),
+    minute: Number(match[2]),
+  };
+}
 
 export function AttendanceScreen() {
   const { user } = useAuth();
@@ -30,6 +52,18 @@ export function AttendanceScreen() {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkInReminderTime, setCheckInReminderTime] = useState("08:00");
+  const [checkOutReminderTime, setCheckOutReminderTime] = useState("17:00");
+  const [attendanceReminders, setAttendanceReminders] = useState<
+    ScheduledAttendanceReminder[]
+  >([]);
+  const [selectedReminderId, setSelectedReminderId] = useState<string | null>(
+    null,
+  );
+  const [isManagingReminder, setIsManagingReminder] = useState(false);
+  const [isLoadingReminders, setIsLoadingReminders] = useState(
+    Platform.OS !== "web",
+  );
 
   useEffect(() => {
     if (!userId) {
@@ -63,6 +97,52 @@ export function AttendanceScreen() {
     };
   }, [userId]);
 
+  useEffect(() => {
+    let isMounted = true;
+
+    if (Platform.OS === "web") {
+      return () => {
+        isMounted = false;
+      };
+    }
+
+    void getScheduledAttendanceReminders()
+      .then((reminders) => {
+        if (isMounted) {
+          setAttendanceReminders(reminders);
+          const checkInReminder = reminders.find(
+            (reminder) => reminder.type === "check-in",
+          );
+          const checkOutReminder = reminders.find(
+            (reminder) => reminder.type === "check-out",
+          );
+          if (checkInReminder) {
+            setCheckInReminderTime(checkInReminder.time);
+          }
+          if (checkOutReminder) {
+            setCheckOutReminderTime(checkOutReminder.time);
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        if (isMounted) {
+          Alert.alert(
+            "Gagal Memuat Pengingat",
+            error instanceof Error ? error.message : "Terjadi kesalahan.",
+          );
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoadingReminders(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const onLocationFetched = useCallback(
     (nextLocation: Location.LocationObject | null) => {
       setLocation(nextLocation);
@@ -89,6 +169,12 @@ export function AttendanceScreen() {
     isVerified === true &&
     !isSubmitting &&
     !activeRecord;
+  const hasCheckInReminder = attendanceReminders.some(
+    (reminder) => reminder.type === "check-in",
+  );
+  const hasCheckOutReminder = attendanceReminders.some(
+    (reminder) => reminder.type === "check-out",
+  );
 
   const handleSubmitCheckIn = async () => {
     if (!user?.id || !location || !isVerified || !authMethod) {
@@ -143,6 +229,87 @@ export function AttendanceScreen() {
       );
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const scheduleAttendanceReminder = async (
+    type: AttendanceReminderType,
+  ): Promise<void> => {
+    const time =
+      type === "check-in" ? checkInReminderTime : checkOutReminderTime;
+    const parsedTime = parseReminderTime(time);
+
+    if (!parsedTime) {
+      Alert.alert("Waktu tidak valid", "Masukkan waktu dengan format HH:MM.");
+      return;
+    }
+
+    if (type === "check-in" ? hasCheckInReminder : hasCheckOutReminder) {
+      Alert.alert(
+        "Pengingat sudah aktif",
+        "Batalkan pengingat yang ada sebelum mengatur waktu baru.",
+      );
+      return;
+    }
+
+    const isCheckIn = type === "check-in";
+    setIsManagingReminder(true);
+    try {
+      const id = await scheduleDailyNotification(
+        {
+          title: isCheckIn
+            ? "Pengingat Check-In"
+            : "Pengingat Check-Out",
+          body: isCheckIn
+            ? "Jangan lupa mencatat waktu masuk pada absensi hari ini."
+            : "Jangan lupa mencatat waktu pulang pada absensi hari ini.",
+          data: {
+            attendanceReminderType: type,
+            attendanceReminderTime: time,
+          },
+        },
+        parsedTime.hour,
+        parsedTime.minute,
+      );
+      setAttendanceReminders((current) => [
+        ...current,
+        { id, type, time },
+      ]);
+      setSelectedReminderId(id);
+      Alert.alert(
+        "Pengingat dijadwalkan",
+        `${isCheckIn ? "Check-in" : "Check-out"} setiap hari pukul ${time}.`,
+      );
+    } catch (error: unknown) {
+      Alert.alert(
+        "Gagal menjadwalkan pengingat",
+        error instanceof Error ? error.message : "Terjadi kesalahan.",
+      );
+    } finally {
+      setIsManagingReminder(false);
+    }
+  };
+
+  const cancelSelectedReminder = async (): Promise<void> => {
+    if (!selectedReminderId) {
+      return;
+    }
+
+    setIsManagingReminder(true);
+    try {
+      await cancelScheduledNotification(selectedReminderId);
+      setAttendanceReminders((current) =>
+        current.filter((reminder) => reminder.id !== selectedReminderId),
+      );
+      setSelectedReminderId(null);
+      Alert.alert("Pengingat dibatalkan", "Pengingat terpilih telah dibatalkan.");
+    } catch (error: unknown) {
+      Alert.alert(
+        "Gagal membatalkan pengingat",
+        error instanceof Error ? error.message : "Terjadi kesalahan.",
+      );
+    } finally {
+      setIsManagingReminder(false);
     }
   };
 
@@ -223,6 +390,148 @@ export function AttendanceScreen() {
           <Text style={styles.buttonText}>Check-Out (Pulang)</Text>
         </Pressable>
       )}
+
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Pengingat Absensi</Text>
+        <Text style={styles.secondaryText}>
+          Atur pengingat harian untuk mencatat waktu masuk dan pulang.
+        </Text>
+        {isLoadingReminders ? <ActivityIndicator size="small" /> : null}
+
+        <View style={styles.reminderControl}>
+          <Text style={styles.reminderLabel}>Waktu check-in (HH:MM)</Text>
+          <TextInput
+            accessibilityLabel="Waktu pengingat check-in"
+            editable={
+              !isManagingReminder &&
+              !isLoadingReminders &&
+              !hasCheckInReminder
+            }
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            onChangeText={setCheckInReminderTime}
+            placeholder="08:00"
+            style={styles.reminderTimeInput}
+            value={checkInReminderTime}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{
+              disabled:
+                isManagingReminder ||
+                isLoadingReminders ||
+                hasCheckInReminder,
+            }}
+            disabled={
+              isManagingReminder || isLoadingReminders || hasCheckInReminder
+            }
+            onPress={() => void scheduleAttendanceReminder("check-in")}
+            style={({ pressed }) => [
+              styles.submitButton,
+              pressed && styles.buttonPressed,
+              (isManagingReminder || isLoadingReminders) &&
+                styles.buttonDisabled,
+              hasCheckInReminder && styles.buttonDisabled,
+            ]}
+          >
+            <Text style={styles.buttonText}>Jadwalkan Check-In</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.reminderControl}>
+          <Text style={styles.reminderLabel}>Waktu check-out (HH:MM)</Text>
+          <TextInput
+            accessibilityLabel="Waktu pengingat check-out"
+            editable={
+              !isManagingReminder &&
+              !isLoadingReminders &&
+              !hasCheckOutReminder
+            }
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            onChangeText={setCheckOutReminderTime}
+            placeholder="17:00"
+            style={styles.reminderTimeInput}
+            value={checkOutReminderTime}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{
+              disabled:
+                isManagingReminder ||
+                isLoadingReminders ||
+                hasCheckOutReminder,
+            }}
+            disabled={
+              isManagingReminder || isLoadingReminders || hasCheckOutReminder
+            }
+            onPress={() => void scheduleAttendanceReminder("check-out")}
+            style={({ pressed }) => [
+              styles.submitButton,
+              pressed && styles.buttonPressed,
+              (isManagingReminder || isLoadingReminders) &&
+                styles.buttonDisabled,
+              hasCheckOutReminder && styles.buttonDisabled,
+            ]}
+          >
+            <Text style={styles.buttonText}>Jadwalkan Check-Out</Text>
+          </Pressable>
+        </View>
+
+        {attendanceReminders.length > 0 ? (
+          <View style={styles.reminderList}>
+            <Text style={styles.reminderLabel}>Pengingat aktif</Text>
+            {attendanceReminders.map((reminder) => {
+              const isSelected = reminder.id === selectedReminderId;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  key={reminder.id}
+                  onPress={() => setSelectedReminderId(reminder.id)}
+                  style={[
+                    styles.reminderItem,
+                    isSelected && styles.reminderItemSelected,
+                  ]}
+                >
+                  <Text style={styles.reminderItemTitle}>
+                    {reminder.type === "check-in" ? "Check-in" : "Check-out"} ·{" "}
+                    {reminder.time}
+                  </Text>
+                  <Text selectable style={styles.reminderId}>
+                    ID: {reminder.id}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled:
+                  isManagingReminder ||
+                  isLoadingReminders ||
+                  !selectedReminderId,
+              }}
+              disabled={
+                isManagingReminder || isLoadingReminders || !selectedReminderId
+              }
+              onPress={() => void cancelSelectedReminder()}
+              style={({ pressed }) => [
+                styles.cancelReminderButton,
+                pressed && styles.cancelReminderButtonPressed,
+                (isManagingReminder ||
+                  isLoadingReminders ||
+                  !selectedReminderId) &&
+                  styles.buttonDisabled,
+              ]}
+            >
+              <Text style={styles.cancelReminderButtonText}>
+                Batalkan pengingat terpilih
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
 
       <Text style={styles.sectionTitle}>
         Riwayat Presensi
@@ -338,6 +647,62 @@ const styles = StyleSheet.create({
   },
   hint: {
     fontSize: 13,
+  },
+  reminderControl: {
+    gap: 8,
+  },
+  reminderLabel: {
+    color: "#374151",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  reminderTimeInput: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    color: "#111827",
+    paddingHorizontal: 12,
+  },
+  reminderList: {
+    gap: 8,
+    marginTop: 4,
+  },
+  reminderItem: {
+    gap: 4,
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    borderRadius: 8,
+    backgroundColor: "#FFFFFF",
+    padding: 12,
+  },
+  reminderItemSelected: {
+    borderColor: "#4F46E5",
+    backgroundColor: "#EEF2FF",
+  },
+  reminderItemTitle: {
+    color: "#1F2937",
+    fontWeight: "600",
+  },
+  reminderId: {
+    color: "#6B7280",
+    fontSize: 12,
+  },
+  cancelReminderButton: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 16,
+  },
+  cancelReminderButtonPressed: {
+    backgroundColor: "#FECACA",
+  },
+  cancelReminderButtonText: {
+    color: "#991B1B",
+    fontWeight: "600",
   },
   recordCard: {
     backgroundColor: "#FFFFFF",

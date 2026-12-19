@@ -114,7 +114,7 @@ const INITIAL_EMPLOYEES: Employee[] = [
 
 export default function HRISApp() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const accessRole = getAccessRole(user?.user_metadata);
   const canAccessDirectory = canAccessEmployeeDirectory(accessRole);
   const [activeTab, setActiveTab] = useState<
@@ -216,6 +216,11 @@ export default function HRISApp() {
       .join("")
       .substring(0, 2)
       .toUpperCase();
+  };
+
+  const handleSignOut = async () => {
+    const result = await signOut();
+    if (result.error) Alert.alert("Gagal keluar", result.error);
   };
 
   const handleAddEmployee = () => {
@@ -586,6 +591,18 @@ export default function HRISApp() {
                     {profileEmployee.status}
                   </Text>
                 </View>
+                <View style={styles.profileDivider} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Keluar dari akun"
+                  onPress={() => void handleSignOut()}
+                  style={({ pressed }) => [
+                    styles.profileSignOutButton,
+                    pressed && styles.profileSignOutButtonPressed,
+                  ]}
+                >
+                  <Text style={styles.profileSignOutText}>Keluar dari Akun</Text>
+                </Pressable>
               </View>
             )}
           </ScrollView>
@@ -1153,6 +1170,21 @@ const styles = StyleSheet.create({
     color: "#1F2937",
     fontWeight: "600",
     textAlign: "right",
+  },
+  profileSignOutButton: {
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 16,
+  },
+  profileSignOutButtonPressed: {
+    backgroundColor: "#FECACA",
+  },
+  profileSignOutText: {
+    color: "#B91C1C",
+    fontWeight: "700",
   },
 
   modalOverlay: {
