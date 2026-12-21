@@ -39,6 +39,7 @@
       ],
       "expo-image",
       "expo-secure-store",
+      "expo-notifications",
       "expo-status-bar",
       "expo-web-browser"
     ],

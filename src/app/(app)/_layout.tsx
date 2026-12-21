@@ -12,6 +12,7 @@ export default function AppLayout() {
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="employee/[id]" options={{ title: "Detail Pegawai" }} />
       <Stack.Screen name="leave" options={{ title: "Pengajuan Cuti" }} />
+      <Stack.Screen name="push" options={{ title: "Uji Remote Push" }} />
     </Stack>
   );
 }
