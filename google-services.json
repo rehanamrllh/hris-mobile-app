@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "111403848564",
+    "project_id": "hris-mobile-app-abb01",
+    "storage_bucket": "hris-mobile-app-abb01.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:111403848564:android:b2435b6a3a828b4d4f5221",
+        "android_client_info": {
+          "package_name": "com.rehanamrllh.hrismobileapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBk3k47DRY3SYQb0mWWpL0e3mqnLld7KFQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
