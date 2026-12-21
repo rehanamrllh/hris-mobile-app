@@ -14,6 +14,7 @@ import { ActivityIndicator, Platform, useColorScheme, View } from "react-native"
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { registerLocalNotificationHandler } from "@/lib/notificationHandler";
+import { registerAndSavePushToken } from "@/lib/pushTokenRegistration";
 
 SplashScreen.preventAutoHideAsync();
 if (Platform.OS !== "web") {
@@ -22,6 +23,7 @@ if (Platform.OS !== "web") {
 
 const NOTIFICATION_ROUTES = {
   leave_request: "/(app)/leave",
+  leave_approved: "/(app)/leave",
 } as const;
 
 type NotificationRoute =
@@ -46,6 +48,7 @@ function RootNavigator() {
   const router = useRouter();
   const segments = useSegments() as readonly string[];
   const { session, loading } = useAuth();
+  const userId = session?.user.id;
   const pendingNotificationRoute = useRef<NotificationRoute | null>(null);
   const handledNotificationIds = useRef(new Set<string>());
   const authState = useRef({ session, loading });
@@ -53,6 +56,21 @@ function RootNavigator() {
   useEffect(() => {
     authState.current = { session, loading };
   }, [session, loading]);
+
+  useEffect(() => {
+    if (!userId || (Platform.OS !== "ios" && Platform.OS !== "android")) return;
+
+    let isActive = true;
+    void registerAndSavePushToken().catch((error: unknown) => {
+      if (isActive) {
+        console.error("Gagal mendaftarkan push notification:", error);
+      }
+    });
+
+    return () => {
+      isActive = false;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (Platform.OS === "web") return;

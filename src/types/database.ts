@@ -103,6 +103,13 @@ export interface Database {
         };
         Returns: boolean;
       };
+      register_expo_push_token: {
+        Args: {
+          p_token: string;
+          p_platform: string;
+        };
+        Returns: undefined;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
