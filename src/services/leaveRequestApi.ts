@@ -39,6 +39,20 @@ export async function getMyLeaveRequests(): Promise<LeaveRequest[]> {
   return data as LeaveRequest[];
 }
 
+export async function getAllLeaveRequests(): Promise<LeaveRequest[]> {
+  await getCurrentUserId();
+  const { data, error } = await supabase
+    .from("leave_requests")
+    .select(LEAVE_REQUEST_COLUMNS)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Gagal memuat semua pengajuan cuti: ${error.message}`);
+  }
+
+  return data as LeaveRequest[];
+}
+
 export async function createLeaveRequest(
   input: LeaveRequestInput,
 ): Promise<LeaveRequest> {
@@ -66,6 +80,7 @@ export async function updateLeaveRequest(
     .update(input)
     .eq("id", id)
     .eq("user_id", userId)
+    .eq("status", "Pending")
     .select(LEAVE_REQUEST_COLUMNS)
     .maybeSingle();
 
@@ -73,10 +88,48 @@ export async function updateLeaveRequest(
     throw new Error(`Gagal mengubah pengajuan cuti: ${error.message}`);
   }
   if (!data) {
-    throw new Error("Pengajuan tidak ditemukan atau bukan milik akun ini.");
+    throw new Error(
+      "Pengajuan tidak ditemukan, bukan milik akun ini, atau sudah diproses.",
+    );
   }
 
   return data as LeaveRequest;
+}
+
+export async function acceptLeaveRequest(id: string): Promise<void> {
+  const { data, error } = await supabase.rpc("accept_leave_request", {
+    p_request_id: id,
+  });
+
+  if (error) {
+    throw new Error(`Gagal menerima pengajuan cuti: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error("Pengajuan tidak ditemukan atau sudah diproses.");
+  }
+}
+
+export async function updatePendingLeaveRequest(
+  id: string,
+  input: LeaveRequestInput,
+): Promise<void> {
+  const { data, error } = await supabase.rpc(
+    "update_pending_leave_request",
+    {
+      p_request_id: id,
+      p_type: input.type,
+      p_start_date: input.start_date,
+      p_end_date: input.end_date,
+      p_reason: input.reason,
+    },
+  );
+
+  if (error) {
+    throw new Error(`Gagal mengubah pengajuan cuti: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error("Pengajuan tidak ditemukan atau sudah tidak berstatus Pending.");
+  }
 }
 
 export async function deleteLeaveRequest(id: string): Promise<void> {
@@ -86,6 +139,7 @@ export async function deleteLeaveRequest(id: string): Promise<void> {
     .delete()
     .eq("id", id)
     .eq("user_id", userId)
+    .eq("status", "Pending")
     .select("id")
     .maybeSingle();
 
@@ -93,6 +147,8 @@ export async function deleteLeaveRequest(id: string): Promise<void> {
     throw new Error(`Gagal menghapus pengajuan cuti: ${error.message}`);
   }
   if (!data) {
-    throw new Error("Pengajuan tidak ditemukan atau bukan milik akun ini.");
+    throw new Error(
+      "Pengajuan tidak ditemukan, bukan milik akun ini, atau sudah diproses.",
+    );
   }
 }

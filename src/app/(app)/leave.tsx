@@ -15,13 +15,22 @@ import {
 } from "react-native";
 
 import {
+  acceptLeaveRequest,
   createLeaveRequest,
   deleteLeaveRequest,
+  getAllLeaveRequests,
   getMyLeaveRequests,
   updateLeaveRequest,
+  updatePendingLeaveRequest,
   type LeaveRequest,
   type LeaveRequestInput,
 } from "@/services/leaveRequestApi";
+import { useAuth } from "@/context/AuthContext";
+import {
+  canAccessEmployeeDirectory,
+  canEditAllPendingLeaveRequests,
+  getTrustedAccessRole,
+} from "@/lib/authorization";
 
 const EMPTY_FORM = {
   type: "",
@@ -40,13 +49,21 @@ function isValidDate(value: string): boolean {
 }
 
 export function LeaveContent() {
+  const { user } = useAuth();
+  const canApproveRequests = canAccessEmployeeDirectory(
+    getTrustedAccessRole(user?.app_metadata),
+  );
+  const canEditAllRequests = canEditAllPendingLeaveRequests(user?.app_metadata);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [actionErrorMessage, setActionErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [formVisible, setFormVisible] = useState(false);
   const [editingRequest, setEditingRequest] = useState<LeaveRequest | null>(null);
+  const [requestToAccept, setRequestToAccept] = useState<LeaveRequest | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
   const loadRequests = useCallback(async (refresh = false) => {
@@ -55,7 +72,9 @@ export function LeaveContent() {
     }
 
     try {
-      const data = await getMyLeaveRequests();
+      const data = canEditAllRequests
+        ? await getAllLeaveRequests()
+        : await getMyLeaveRequests();
       setRequests(data);
       setErrorMessage(null);
     } catch (error: unknown) {
@@ -68,12 +87,12 @@ export function LeaveContent() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [canEditAllRequests]);
 
   useEffect(() => {
     let isMounted = true;
 
-    void getMyLeaveRequests()
+    void (canEditAllRequests ? getAllLeaveRequests() : getMyLeaveRequests())
       .then((data) => {
         if (isMounted) {
           setRequests(data);
@@ -98,7 +117,7 @@ export function LeaveContent() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [canEditAllRequests]);
 
   const openCreateForm = () => {
     setEditingRequest(null);
@@ -144,7 +163,11 @@ export function LeaveContent() {
     setIsSaving(true);
     try {
       if (editingRequest) {
-        await updateLeaveRequest(editingRequest.id, input);
+        if (canEditAllRequests) {
+          await updatePendingLeaveRequest(editingRequest.id, input);
+        } else {
+          await updateLeaveRequest(editingRequest.id, input);
+        }
       } else {
         await createLeaveRequest(input);
       }
@@ -195,11 +218,42 @@ export function LeaveContent() {
     );
   };
 
+  const handleAccept = (request: LeaveRequest) => {
+    setActionErrorMessage(null);
+    setSuccessMessage(null);
+    setRequestToAccept(request);
+  };
+
+  const confirmAccept = async () => {
+    if (!requestToAccept) return;
+
+    setIsSaving(true);
+    setActionErrorMessage(null);
+    setSuccessMessage(null);
+
+    try {
+      await acceptLeaveRequest(requestToAccept.id);
+      setRequestToAccept(null);
+      setSuccessMessage("Pengajuan cuti berhasil diterima.");
+      await loadRequests(true);
+    } catch (error: unknown) {
+      setActionErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Terjadi kesalahan saat menerima pengajuan cuti.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <>
       <View style={styles.content}>
         <View style={styles.actionsRow}>
-          <Text style={styles.sectionTitle}>Pengajuan Saya</Text>
+          <Text style={styles.sectionTitle}>
+            {canEditAllRequests ? "Semua Pengajuan" : "Pengajuan Saya"}
+          </Text>
           <Pressable
             accessibilityRole="button"
             style={({ pressed }) => [
@@ -229,6 +283,16 @@ export function LeaveContent() {
             </Pressable>
           </View>
         ) : null}
+        {actionErrorMessage ? (
+          <View accessibilityRole="alert" style={styles.errorBox}>
+            <Text style={styles.errorText}>{actionErrorMessage}</Text>
+          </View>
+        ) : null}
+        {successMessage ? (
+          <View accessibilityRole="alert" style={styles.successBox}>
+            <Text style={styles.successText}>{successMessage}</Text>
+          </View>
+        ) : null}
 
         {isLoading ? (
           <ActivityIndicator style={styles.loader} size="large" color="#4F46E5" />
@@ -256,40 +320,87 @@ export function LeaveContent() {
               <View key={request.id} style={styles.requestCard}>
                 <View style={styles.requestHeading}>
                   <Text style={styles.requestType}>{request.type}</Text>
-                  <View style={styles.pendingBadge}>
-                    <Text style={styles.pendingText}>Pending</Text>
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      request.status === "Pending"
+                        ? styles.pendingBadge
+                        : styles.processedBadge,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusText,
+                        request.status === "Pending"
+                          ? styles.pendingText
+                          : styles.processedText,
+                      ]}
+                    >
+                      {request.status === "Accepted"
+                        ? "Diterima"
+                        : request.status}
+                    </Text>
                   </View>
                 </View>
+                {canEditAllRequests ? (
+                  <Text style={styles.applicant}>
+                    Pemohon: {request.user_id}
+                  </Text>
+                ) : null}
                 <Text style={styles.dates}>
                   {request.start_date} s/d {request.end_date}
                 </Text>
                 <Text style={styles.reason}>{request.reason}</Text>
-                <View style={styles.requestActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => openEditForm(request)}
-                    disabled={isSaving}
-                    style={({ pressed }) => [
-                      styles.secondaryButton,
-                      pressed && styles.secondaryButtonPressed,
-                      isSaving && styles.buttonDisabled,
-                    ]}
-                  >
-                    <Text style={styles.secondaryButtonText}>Edit</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => handleDelete(request)}
-                    disabled={isSaving}
-                    style={({ pressed }) => [
-                      styles.deleteButton,
-                      pressed && styles.deleteButtonPressed,
-                      isSaving && styles.buttonDisabled,
-                    ]}
-                  >
-                    <Text style={styles.deleteButtonText}>Hapus</Text>
-                  </Pressable>
-                </View>
+                {request.status === "Pending" &&
+                (canEditAllRequests || request.user_id === user?.id) ? (
+                  <View style={styles.requestActions}>
+                    {canApproveRequests ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => handleAccept(request)}
+                        disabled={isSaving}
+                        style={({ pressed }) => [
+                          styles.acceptButton,
+                          pressed && styles.acceptButtonPressed,
+                          isSaving && styles.buttonDisabled,
+                        ]}
+                      >
+                        <Text style={styles.acceptButtonText}>Terima</Text>
+                      </Pressable>
+                    ) : null}
+                    {canEditAllRequests ||
+                    request.user_id === user?.id ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => openEditForm(request)}
+                        disabled={isSaving}
+                        style={({ pressed }) => [
+                          styles.secondaryButton,
+                          pressed && styles.secondaryButtonPressed,
+                          isSaving && styles.buttonDisabled,
+                        ]}
+                      >
+                        <Text style={styles.secondaryButtonText}>Edit</Text>
+                      </Pressable>
+                    ) : null}
+                    {request.user_id === user?.id ? (
+                      <>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => handleDelete(request)}
+                          disabled={isSaving}
+                          style={({ pressed }) => [
+                            styles.deleteButton,
+                            pressed && styles.deleteButtonPressed,
+                            isSaving && styles.buttonDisabled,
+                          ]}
+                        >
+                          <Text style={styles.deleteButtonText}>Hapus</Text>
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             ))}
           </ScrollView>
@@ -382,6 +493,54 @@ export function LeaveContent() {
           </ScrollView>
         </View>
       </Modal>
+
+      <Modal
+        visible={requestToAccept !== null}
+        animationType="fade"
+        transparent
+        onRequestClose={() => {
+          if (!isSaving) setRequestToAccept(null);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Terima pengajuan cuti?</Text>
+            <Text style={styles.confirmationText}>
+              {`Pengajuan "${requestToAccept?.type}" akan ditandai sebagai diterima.`}
+            </Text>
+            <View style={styles.modalActions}>
+              <Pressable
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.modalButton,
+                  styles.cancelButton,
+                  pressed && styles.cancelButtonPressed,
+                  isSaving && styles.buttonDisabled,
+                ]}
+                onPress={() => setRequestToAccept(null)}
+                disabled={isSaving}
+              >
+                <Text style={styles.cancelText}>Batal</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.modalButton,
+                  styles.acceptModalButton,
+                  pressed && styles.acceptModalButtonPressed,
+                  isSaving && styles.buttonDisabled,
+                ]}
+                onPress={() => void confirmAccept()}
+                disabled={isSaving}
+              >
+                <Text style={styles.acceptModalButtonText}>
+                  {isSaving ? "Memproses..." : "Terima"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </>
   );
 }
@@ -392,7 +551,9 @@ export default function LeaveScreen() {
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
         <Text style={styles.title}>Pengajuan Cuti</Text>
-        <Text style={styles.subtitle}>Daftar pengajuan milik akun Anda</Text>
+        <Text style={styles.subtitle}>
+          Daftar pengajuan cuti sesuai akses akun Anda
+        </Text>
       </View>
       <LeaveContent />
     </SafeAreaView>
@@ -437,8 +598,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   requestType: { color: "#1F2937", fontSize: 16, fontWeight: "700", flex: 1 },
-  pendingBadge: { backgroundColor: "#FEF3C7", borderRadius: 20, paddingHorizontal: 9, paddingVertical: 4 },
+  statusBadge: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 4 },
+  pendingBadge: { backgroundColor: "#FEF3C7" },
+  processedBadge: { backgroundColor: "#D1FAE5" },
+  statusText: { fontWeight: "700", fontSize: 11 },
   pendingText: { color: "#92400E", fontWeight: "700", fontSize: 11 },
+  processedText: { color: "#065F46" },
+  applicant: { color: "#6B7280", marginTop: 8, fontSize: 12 },
   dates: { color: "#4B5563", marginTop: 10, fontSize: 13 },
   reason: { color: "#6B7280", marginTop: 6, lineHeight: 20 },
   requestActions: {
@@ -451,6 +617,9 @@ const styles = StyleSheet.create({
   secondaryButtonText: { color: "#3730A3", fontWeight: "700" },
   deleteButton: { backgroundColor: "#FEE2E2", borderRadius: 8, minHeight: 40, paddingHorizontal: 16, justifyContent: "center" },
   deleteButtonText: { color: "#991B1B", fontWeight: "700" },
+  acceptButton: { backgroundColor: "#059669", borderRadius: 8, minHeight: 40, paddingHorizontal: 16, justifyContent: "center" },
+  acceptButtonPressed: { backgroundColor: "#047857" },
+  acceptButtonText: { color: "#FFFFFF", fontWeight: "700" },
   emptyCard: {
     marginTop: 22,
     padding: 22,
@@ -467,6 +636,13 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   errorText: { color: "#991B1B" },
+  successBox: {
+    backgroundColor: "#D1FAE5",
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 12,
+  },
+  successText: { color: "#065F46" },
   retryText: { color: "#3730A3", fontWeight: "700", marginTop: 8 },
   modalOverlay: {
     flex: 1,
@@ -477,6 +653,7 @@ const styles = StyleSheet.create({
   modalScroll: { flexGrow: 1, justifyContent: "center" },
   modalCard: { backgroundColor: "#FFFFFF", borderRadius: 14, padding: 20 },
   modalTitle: { color: "#111827", fontSize: 20, fontWeight: "700", marginBottom: 18 },
+  confirmationText: { color: "#4B5563", lineHeight: 20 },
   inputLabel: { color: "#374151", fontSize: 13, fontWeight: "600", marginBottom: 6, marginTop: 10 },
   input: {
     borderWidth: 1,
@@ -493,6 +670,9 @@ const styles = StyleSheet.create({
   cancelText: { color: "#374151", fontWeight: "700" },
   saveButton: { backgroundColor: "#4F46E5", minHeight: 44, justifyContent: "center" },
   saveText: { color: "#FFFFFF", fontWeight: "700" },
+  acceptModalButton: { backgroundColor: "#059669", minHeight: 44, justifyContent: "center" },
+  acceptModalButtonPressed: { backgroundColor: "#047857" },
+  acceptModalButtonText: { color: "#FFFFFF", fontWeight: "700" },
   buttonPressed: { opacity: 0.88 },
   primaryButtonPressed: { backgroundColor: "#4338CA" },
   secondaryButtonPressed: { backgroundColor: "#C7D2FE" },
