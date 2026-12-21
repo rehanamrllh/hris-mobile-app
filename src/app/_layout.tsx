@@ -6,20 +6,105 @@ import {
   useRouter,
   useSegments,
 } from "expo-router";
+import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ActivityIndicator, useColorScheme, View } from "react-native";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { registerLocalNotificationHandler } from "@/lib/notificationHandler";
 
 SplashScreen.preventAutoHideAsync();
+registerLocalNotificationHandler();
+
+const NOTIFICATION_ROUTES = {
+  leave_request: "/(app)/leave",
+} as const;
+
+type NotificationRoute =
+  (typeof NOTIFICATION_ROUTES)[keyof typeof NOTIFICATION_ROUTES];
+
+function getNotificationRoute(data: unknown): NotificationRoute | null {
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    Array.isArray(data) ||
+    !("type" in data) ||
+    data.type !== "leave_request"
+  ) {
+    return null;
+  }
+
+  return NOTIFICATION_ROUTES.leave_request;
+}
 
 function RootNavigator() {
   const colorScheme = useColorScheme();
   const router = useRouter();
   const segments = useSegments() as readonly string[];
   const { session, loading } = useAuth();
+  const pendingNotificationRoute = useRef<NotificationRoute | null>(null);
+  const handledNotificationIds = useRef(new Set<string>());
+  const authState = useRef({ session, loading });
+
+  useEffect(() => {
+    authState.current = { session, loading };
+  }, [session, loading]);
+
+  useEffect(() => {
+    const navigateToNotification = (
+      notificationId: string,
+      data: unknown,
+    ) => {
+      const route = getNotificationRoute(data);
+      if (!route || handledNotificationIds.current.has(notificationId)) return;
+
+      handledNotificationIds.current.add(notificationId);
+      if (authState.current.loading || !authState.current.session) {
+        pendingNotificationRoute.current = route;
+        return;
+      }
+
+      router.push(route as never);
+    };
+
+    let isActive = true;
+    const receivedSubscription = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        navigateToNotification(
+          notification.request.identifier,
+          notification.request.content.data,
+        );
+      },
+    );
+    const responseSubscription =
+      Notifications.addNotificationResponseReceivedListener((response) => {
+        navigateToNotification(
+          response.notification.request.identifier,
+          response.notification.request.content.data,
+        );
+      });
+
+    void Notifications.getLastNotificationResponseAsync().then(
+      (response) => {
+        if (!isActive || !response) return;
+        navigateToNotification(
+          response.notification.request.identifier,
+          response.notification.request.content.data,
+        );
+      },
+      (error: unknown) => {
+        console.error("Gagal memeriksa respons notifikasi terakhir:", error);
+      },
+    );
+
+    return () => {
+      isActive = false;
+      receivedSubscription.remove();
+      responseSubscription.remove();
+    };
+  }, [router]);
 
   useEffect(() => {
     if (loading) return;
@@ -27,7 +112,11 @@ function RootNavigator() {
     const inAuthGroup = segments[0] === "(auth)";
     const inProtectedGroup = segments[0] === "(app)";
 
-    if (!session && inProtectedGroup) {
+    if (session && pendingNotificationRoute.current) {
+      const route = pendingNotificationRoute.current;
+      pendingNotificationRoute.current = null;
+      router.replace(route as never);
+    } else if (!session && inProtectedGroup) {
       router.replace("/(auth)/sign-in" as never);
     } else if (session && inAuthGroup) {
       router.replace("/(app)" as never);
