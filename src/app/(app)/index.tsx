@@ -594,6 +594,16 @@ export default function HRISApp() {
                 <View style={styles.profileDivider} />
                 <Pressable
                   accessibilityRole="button"
+                  onPress={() => router.push("/(app)/push" as never)}
+                  style={({ pressed }) => [
+                    styles.profilePushButton,
+                    pressed && styles.profilePushButtonPressed,
+                  ]}
+                >
+                  <Text style={styles.profilePushText}>Uji Remote Push</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
                   accessibilityLabel="Keluar dari akun"
                   onPress={() => void handleSignOut()}
                   style={({ pressed }) => [
@@ -1178,6 +1188,22 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: "#FEE2E2",
     paddingHorizontal: 16,
+  },
+  profilePushButton: {
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: "#E0E7FF",
+    paddingHorizontal: 16,
+    marginBottom: 10,
+  },
+  profilePushButtonPressed: {
+    backgroundColor: "#C7D2FE",
+  },
+  profilePushText: {
+    color: "#3730A3",
+    fontWeight: "700",
   },
   profileSignOutButtonPressed: {
     backgroundColor: "#FECACA",
