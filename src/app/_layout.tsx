@@ -9,14 +9,16 @@ import {
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef } from "react";
-import { ActivityIndicator, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Platform, useColorScheme, View } from "react-native";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { registerLocalNotificationHandler } from "@/lib/notificationHandler";
 
 SplashScreen.preventAutoHideAsync();
-registerLocalNotificationHandler();
+if (Platform.OS !== "web") {
+  registerLocalNotificationHandler();
+}
 
 const NOTIFICATION_ROUTES = {
   leave_request: "/(app)/leave",
@@ -53,6 +55,8 @@ function RootNavigator() {
   }, [session, loading]);
 
   useEffect(() => {
+    if (Platform.OS === "web") return;
+
     const navigateToNotification = (
       notificationId: string,
       data: unknown,

@@ -86,7 +86,24 @@ export interface Database {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      accept_leave_request: {
+        Args: {
+          p_request_id: string;
+        };
+        Returns: boolean;
+      };
+      update_pending_leave_request: {
+        Args: {
+          p_request_id: string;
+          p_type: string;
+          p_start_date: string;
+          p_end_date: string;
+          p_reason: string;
+        };
+        Returns: boolean;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };
