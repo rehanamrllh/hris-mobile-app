@@ -15,7 +15,6 @@ import {
 } from "react-native";
 
 import {
-  acceptLeaveRequest,
   createLeaveRequest,
   deleteLeaveRequest,
   getAllLeaveRequests,
@@ -25,6 +24,7 @@ import {
   type LeaveRequest,
   type LeaveRequestInput,
 } from "@/services/leaveRequestApi";
+import { approveLeaveRequestAndNotify } from "@/services/leaveApprovalNotificationApi";
 import { useAuth } from "@/context/AuthContext";
 import {
   canAccessEmployeeDirectory,
@@ -232,9 +232,16 @@ export function LeaveContent() {
     setSuccessMessage(null);
 
     try {
-      await acceptLeaveRequest(requestToAccept.id);
+      const result = await approveLeaveRequestAndNotify(requestToAccept.id);
       setRequestToAccept(null);
       setSuccessMessage("Pengajuan cuti berhasil diterima.");
+      if (result.message && !result.skipped) {
+        setActionErrorMessage(result.message);
+      } else if (!result.notificationSent && !result.skipped) {
+        setActionErrorMessage(
+          "Cuti disetujui, tetapi push notification gagal dikirim.",
+        );
+      }
       await loadRequests(true);
     } catch (error: unknown) {
       setActionErrorMessage(
