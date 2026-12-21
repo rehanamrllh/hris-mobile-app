@@ -11,6 +11,8 @@ create policy "Managers can read all leave requests"
 
 drop policy if exists "Users can create their own leave requests"
   on public.leave_requests;
+drop policy if exists "Users can create their own pending leave requests"
+  on public.leave_requests;
 create policy "Users can create their own pending leave requests"
   on public.leave_requests
   for insert
@@ -21,6 +23,8 @@ create policy "Users can create their own pending leave requests"
   );
 
 drop policy if exists "Users can update their own leave requests"
+  on public.leave_requests;
+drop policy if exists "Users can update their own pending leave requests"
   on public.leave_requests;
 create policy "Users can update their own pending leave requests"
   on public.leave_requests
@@ -36,6 +40,8 @@ create policy "Users can update their own pending leave requests"
   );
 
 drop policy if exists "Users can delete their own leave requests"
+  on public.leave_requests;
+drop policy if exists "Users can delete their own pending leave requests"
   on public.leave_requests;
 create policy "Users can delete their own pending leave requests"
   on public.leave_requests

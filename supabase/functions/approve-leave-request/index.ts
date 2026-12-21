@@ -76,13 +76,26 @@ Deno.serve(async (request) => {
     return jsonResponse({ error: "ID pengajuan cuti tidak valid." }, 400);
   }
 
-  const { data: leaveRequest, error: requestError } = await userClient
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data: leaveRequest, error: requestError } = await adminClient
     .from("leave_requests")
     .select("id, user_id, type, status")
     .eq("id", body.requestId)
     .maybeSingle();
 
-  if (requestError || !leaveRequest) {
+  if (requestError) {
+    console.error("Gagal memuat pengajuan cuti untuk persetujuan:", requestError);
+    return jsonResponse(
+      {
+        error: "Gagal memuat pengajuan cuti.",
+        details: requestError.message,
+      },
+      500,
+    );
+  }
+  if (!leaveRequest) {
     return jsonResponse({ error: "Pengajuan cuti tidak ditemukan." }, 404);
   }
   if (leaveRequest.status !== "Pending") {
@@ -101,7 +114,6 @@ Deno.serve(async (request) => {
   }
 
   try {
-    const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const { data: applicantResult, error: applicantError } =
       await adminClient.auth.admin.getUserById(leaveRequest.user_id);
 
