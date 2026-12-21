@@ -2,6 +2,7 @@
 
 # dependencies
 node_modules/
+scripts/
 
 # Expo
 .expo/
@@ -35,6 +36,7 @@ yarn-error.*
 .env.*
 !.env.example
 .env*.local
+hris-mobile-app-abb01-firebase-adminsdk-fbsvc-0325ab65eb.json
 
 # typescript
 *.tsbuildinfo
