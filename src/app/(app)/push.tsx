@@ -82,38 +82,8 @@ export default function PushNotificationScreen() {
             <Text selectable style={styles.token}>
               {token}
             </Text>
-            <Text style={styles.note}>
-              Ini adalah Expo push token untuk layanan Expo, bukan native device
-              token APNs atau FCM. Tekan lama untuk memilih dan menyalin token.
-            </Text>
           </View>
         ) : null}
-
-        <View style={styles.instructionsCard}>
-          <Text style={styles.sectionTitle}>Cara menguji</Text>
-          <Text style={styles.instruction}>
-            1. Jalankan aplikasi pada perangkat fisik menggunakan development
-            build. Jangan mengandalkan Expo Go untuk menerima remote push di
-            Android.
-          </Text>
-          <Text style={styles.instruction}>
-            2. Daftarkan token, lalu masukkan token itu ke Expo Push Tool.
-          </Text>
-          <Text style={styles.instruction}>
-            3. Isi title dan body, serta gunakan payload data yang disepakati
-            dengan Anggota 3.
-          </Text>
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => void openExpoPushTool()}
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              pressed && styles.buttonPressed,
-            ]}
-          >
-            <Text style={styles.secondaryButtonText}>Buka Expo Push Tool</Text>
-          </Pressable>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );

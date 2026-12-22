@@ -35,12 +35,12 @@ function getNotificationRoute(data: unknown): NotificationRoute | null {
     data === null ||
     Array.isArray(data) ||
     !("type" in data) ||
-    data.type !== "leave_request"
+    (data.type !== "leave_request" && data.type !== "leave_approved")
   ) {
     return null;
   }
 
-  return NOTIFICATION_ROUTES.leave_request;
+  return NOTIFICATION_ROUTES[data.type];
 }
 
 function RootNavigator() {

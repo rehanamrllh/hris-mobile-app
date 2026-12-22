@@ -25,7 +25,6 @@ async function prepareNotifications(): Promise<void> {
     await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
       name: "Pengingat Absensi",
       importance: AndroidImportance.HIGH,
-      sound: "default",
     });
   }
 

@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "hris-mobile-app-abb01",
+  "private_key_id": "05ab675b0bd4d3c0355101382e1b7f4ce04eebf0",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEuwIBADANBgkqhkiG9w0BAQEFAASCBKUwggShAgEAAoIBAQDKD7xQlRDkcAM/\nHkiHKf0v97MwrMwABhlIqXJ1VSqbkTR7DP5t3GsxxOiy5eHRxETqamt9XnuCO8bZ\n31XH+LcGI/TWpXJAvzHKgEg43pID+EjgYHVkMBq2RIuEqWWkh9Xp3ZFakVD9L0Yz\nFrLNQa7NN0HJEcqqjaPwhEZH4fgFs317EV4bNofGnPpGe2eoWblz4J/cRP2Ayvp3\nNa25ja4hTSo28SBsbOcNbvmM5hkqwO++WdjJPg51Bg1QjRPyF6TIBHa9AP4wbezt\nQSorPEnW4Mm/oipIBO2H8/idYnpbb6+vePE1lSoYykrGZ0ScKeUxbQqAKgh8W146\nWPY7PWjZAgMBAAECgf8WJ7O9aXcrBmeo+lMwmLym5V/sK9WQWHjRsQAxrK6i8eYR\npOGR3Go4vqDYlQ5ZWwnSLv/ePzGwGscfc/dm6mGopw5NAtcA9KTJ4fks66I92icm\ns9SMhArEfMLI+zTdtqkqXi+JvQqApNoSe+qnFTN+uwNZiJhAXypBcOf2E67B2mRg\nJCB45VgjsgXS2M131lWnYuU/KCQzfCHzDRKko0zIA9zQT6MrN6bVYWCu+5M2JWl/\n8GAHE3dgCfOoXUgbnTxO0Fslz19rAe9pv1clUCJ+MXcWx+q9LdA8XM9odgyjl4Wq\nb5t+aE4D4cTPvxqPcqOs0sfaaR6Uoqwp5exsT4sCgYEA+wUUdTr4+W7fMBKEy1me\n4vxOBvMrKrUR95P873yqmIzjkzXdmZgeC5F6DH+ITDGbZgADJ3ZSSVF2MJzXonb5\nzCx9GkKsVvfoH7lk2rTVeg3FLZweMQ1kPT7eNvOuqsYnZuMR6dQbv+PnmYAFmVD6\n4aM7jJkIZBdT+us60PmVM/sCgYEAzhH/fD83yG+fcwqcVeYwQXNdVL03aqHgVgez\nfVF6JPpr6hHn/PClk9kPOe7kaxf5O+4p4vs5WMberGKNpfkX8XJEhjcgocsEkltL\nIowXXe/K5DNHxbtl6Steh4zoCL0Xtn0DC0EDpqfIb7o09NzAcW9ru7rnIVQodqGY\nEZZV6jsCgYEAmE/OyAtOg1tpBaxW82Sf6i8Z0VG/gZx5GHatZUuJ4CKs++gVXFtW\n78IIAoln1IPNPSkIwOskpuRNCNZCaYwzqlXcWxDVrbejG4zMy4AqgHLWkARItY7g\noeEByOo3s9ukkON7PRy88cSCBTwPKaZfdIYtXfSFiOY2yOvutlqa0/0CgYA1/C8T\nTLh/cQazq7bzJf/EVcXAmmV3MPtFbnUOQpceMuCsjI5bDGxERFwh0DzU9Y3crnMY\nvLn0UP0q6hKzxYMJROdAxhZtbHNBKFuRrGO+v0BG8kw+N+7l2+/C0R5Ek80viKaQ\nfzLGqTPwWTbgYyijTw5JOxir+ZE0KvdcvCa72wKBgD4bOhkMOMDvolupMenIJslo\n30+rK7nG52eM9T4IeYBPoaoqA3thxACJ/keCG0u4XfzELOmKPk+ULSFRMl+/wt3C\n3tiUG8hP5Loqz7NW0HESEZ2ol8r6YZ1MtRCMsI3NCXKxwgQ5Jvz19McyOUVAuHrL\nmTwa4v+ArMfKRR2rEWKv\n-----END PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-fbsvc@hris-mobile-app-abb01.iam.gserviceaccount.com",
+  "client_id": "101849400222982718079",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-fbsvc%40hris-mobile-app-abb01.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}
