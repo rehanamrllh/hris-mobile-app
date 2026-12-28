@@ -37,6 +37,8 @@ yarn-error.*
 !.env.example
 .env*.local
 hris-mobile-app-abb01-firebase-adminsdk-fbsvc-0325ab65eb.json
+hris-mobile-app-abb01-cebb03a4f297.json
+
 
 # typescript
 *.tsbuildinfo
@@ -46,3 +48,4 @@ example
 # generated native folders
 /ios
 /android
+/screenshot
