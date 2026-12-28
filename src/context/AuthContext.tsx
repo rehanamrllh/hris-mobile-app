@@ -23,7 +23,6 @@ interface AuthContextValue {
     password: string,
     fullName: string,
     division: string,
-    role: string,
   ) => Promise<AuthResult>;
   signOut: () => Promise<AuthResult>;
 }
@@ -83,7 +82,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
     password: string,
     fullName: string,
     division: string,
-    role: string,
   ): Promise<AuthResult> => {
     try {
       const { error } = await supabase.auth.signUp({
@@ -93,7 +91,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
           data: {
             full_name: fullName.trim(),
             division: division.trim(),
-            role: role.trim(),
           },
         },
       });

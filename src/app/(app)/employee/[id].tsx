@@ -5,13 +5,13 @@ import { SafeAreaView, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/context/AuthContext";
 import {
   canAccessEmployeeDirectory,
-  getAccessRole,
+  getTrustedAccessRole,
 } from "@/lib/authorization";
 
 export default function EmployeeDetailScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const accessRole = getAccessRole(user?.user_metadata);
+  const accessRole = getTrustedAccessRole(user?.app_metadata);
   const canAccessDirectory = canAccessEmployeeDirectory(accessRole);
   const params = useLocalSearchParams<{
     id?: string;

@@ -5,12 +5,14 @@ import { LeaveContent } from "@/app/(app)/leave";
 import { AttendanceScreen } from "@/features/attendance/AttendanceScreen";
 import {
   canAccessEmployeeDirectory,
-  getAccessRole,
+  getTrustedAccessRole,
 } from "@/lib/authorization";
 import {
   getRegisteredEmployees,
   type RegisteredEmployee,
 } from "@/services/employeeApi";
+import { getMyAttendanceSummary } from "@/services/attendanceApi";
+import { getMyPendingLeaveRequestCount } from "@/services/leaveRequestApi";
 import {
   Alert,
   FlatList,
@@ -63,7 +65,7 @@ const mapRegisteredEmployeeToEmployee = (
 export default function HRISApp() {
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const accessRole = getAccessRole(user?.user_metadata);
+  const accessRole = getTrustedAccessRole(user?.app_metadata);
   const canAccessDirectory = canAccessEmployeeDirectory(accessRole);
   const [activeTab, setActiveTab] = useState<
     "directory" | "attendance" | "leave" | "profile"
@@ -74,6 +76,17 @@ export default function HRISApp() {
   const [selectedDivision, setSelectedDivision] = useState(ALL_DIVISIONS_LABEL);
   const [isLoading, setIsLoading] = useState(canAccessDirectory);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [employeeStats, setEmployeeStats] = useState<{
+    userId: string | null;
+    todayStatus: string | null;
+    monthAttendanceCount: number;
+    pendingLeaveCount: number;
+  } | null>(null);
+  const [employeeStatsError, setEmployeeStatsError] = useState<{
+    userId: string | null;
+    message: string;
+  } | null>(null);
+  const [employeeStatsRetryKey, setEmployeeStatsRetryKey] = useState(0);
 
   const refreshRegisteredEmployees = useCallback(async () => {
     if (!canAccessDirectory) {
@@ -135,6 +148,59 @@ export default function HRISApp() {
       isMounted = false;
     };
   }, [canAccessDirectory]);
+
+  useEffect(() => {
+    if (canAccessDirectory) {
+      return;
+    }
+
+    let isMounted = true;
+    const statsUserId = user?.id ?? null;
+
+    void Promise.all([
+      getMyAttendanceSummary(),
+      getMyPendingLeaveRequestCount(),
+    ])
+      .then(([attendanceSummary, pendingLeaveCount]) => {
+        if (!isMounted) {
+          return;
+        }
+        setEmployeeStats({
+          userId: statsUserId,
+          todayStatus: attendanceSummary.todayStatus,
+          monthAttendanceCount: attendanceSummary.monthCount,
+          pendingLeaveCount,
+        });
+      })
+      .catch((error: unknown) => {
+        if (!isMounted) {
+          return;
+        }
+        setEmployeeStatsError({
+          userId: statsUserId,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Gagal memuat ringkasan presensi dan cuti.",
+        });
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [canAccessDirectory, employeeStatsRetryKey, user?.id]);
+
+  const currentStatsUserId = user?.id ?? null;
+  const currentEmployeeStats =
+    employeeStats?.userId === currentStatsUserId ? employeeStats : null;
+  const currentEmployeeStatsError =
+    employeeStatsError?.userId === currentStatsUserId
+      ? employeeStatsError.message
+      : null;
+  const employeeStatsLoading =
+    !canAccessDirectory &&
+    currentEmployeeStats === null &&
+    currentEmployeeStatsError === null;
 
   const registeredDivisions = useMemo(() => {
     const uniqueDivisions = Array.from(
@@ -321,25 +387,81 @@ export default function HRISApp() {
         </View>
 
         <View style={styles.statsContainer}>
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>{employees.length}</Text>
-            <Text style={styles.statLabel}>Total Pegawai</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>
-              {registeredDivisions.length}
-            </Text>
-            <Text style={styles.statLabel}>Divisi</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statBox}>
-            <Text style={styles.statNumber}>
-              {employees.filter((e) => e.status === "Active").length}
-            </Text>
-            <Text style={styles.statLabel}>Aktif</Text>
-          </View>
+          {canAccessDirectory ? (
+            <>
+              <View style={styles.statBox}>
+                <Text style={styles.statNumber}>{employees.length}</Text>
+                <Text style={styles.statLabel}>Total Pegawai</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statBox}>
+                <Text style={styles.statNumber}>
+                  {registeredDivisions.length}
+                </Text>
+                <Text style={styles.statLabel}>Divisi</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statBox}>
+                <Text style={styles.statNumber}>
+                  {employees.filter((e) => e.status === "Active").length}
+                </Text>
+                <Text style={styles.statLabel}>Aktif</Text>
+              </View>
+            </>
+          ) : (
+            <>
+              <View style={styles.statBox}>
+                <Text style={styles.personalStatNumber}>
+                  {employeeStatsLoading
+                    ? "..."
+                    : currentEmployeeStatsError
+                      ? "-"
+                      : currentEmployeeStats?.todayStatus ?? "Belum"}
+                </Text>
+                <Text style={styles.statLabel}>Presensi Hari Ini</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statBox}>
+                <Text style={styles.personalStatNumber}>
+                  {employeeStatsLoading
+                    ? "..."
+                    : currentEmployeeStatsError
+                      ? "-"
+                      : currentEmployeeStats?.monthAttendanceCount ?? 0}
+                </Text>
+                <Text style={styles.statLabel}>Presensi Bulan Ini</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statBox}>
+                <Text style={styles.personalStatNumber}>
+                  {employeeStatsLoading
+                    ? "..."
+                    : currentEmployeeStatsError
+                      ? "-"
+                      : currentEmployeeStats?.pendingLeaveCount ?? 0}
+                </Text>
+                <Text style={styles.statLabel}>Cuti Menunggu</Text>
+              </View>
+            </>
+          )}
         </View>
+        {!canAccessDirectory && currentEmployeeStatsError ? (
+          <View style={styles.statsError} accessibilityRole="alert">
+            <Text style={styles.statsErrorText}>
+              {currentEmployeeStatsError}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setEmployeeStats(null);
+                setEmployeeStatsError(null);
+                setEmployeeStatsRetryKey((current) => current + 1);
+              }}
+            >
+              <Text style={styles.statsRetryText}>Coba lagi</Text>
+            </Pressable>
+          </View>
+        ) : null}
           </View>
           <View style={styles.tabBarContainer}>
         {canAccessDirectory ? (
@@ -643,21 +765,46 @@ const styles = StyleSheet.create({
   },
   statBox: {
     alignItems: "center",
+    flex: 1,
   },
   statNumber: {
     fontSize: 18,
     fontWeight: "700",
     color: "#818CF8",
   },
+  personalStatNumber: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#818CF8",
+    textAlign: "center",
+  },
   statLabel: {
     fontSize: 11,
     color: "#C7D2FE",
     marginTop: 2,
+    textAlign: "center",
   },
   statDivider: {
     width: 1,
     height: 24,
     backgroundColor: "#4338CA",
+  },
+  statsError: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 8,
+  },
+  statsErrorText: {
+    color: "#FECACA",
+    fontSize: 11,
+    flex: 1,
+    marginRight: 8,
+  },
+  statsRetryText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "700",
   },
 
   tabBarContainer: {
