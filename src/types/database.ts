@@ -110,6 +110,27 @@ export interface Database {
         };
         Returns: undefined;
       };
+      unregister_expo_push_token: {
+        Args: {
+          p_token: string;
+        };
+        Returns: undefined;
+      };
+      clock_in_attendance: {
+        Args: {
+          p_latitude: number;
+          p_longitude: number;
+          p_accuracy: number | null;
+          p_auth_method: string;
+        };
+        Returns: Database["public"]["Tables"]["attendance_records"]["Row"];
+      };
+      clock_out_attendance: {
+        Args: {
+          p_record_id: string;
+        };
+        Returns: Database["public"]["Tables"]["attendance_records"]["Row"];
+      };
       get_registered_employees: {
         Args: Record<PropertyKey, never>;
         Returns: {

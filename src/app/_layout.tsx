@@ -14,7 +14,10 @@ import { ActivityIndicator, Platform, useColorScheme, View } from "react-native"
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { registerLocalNotificationHandler } from "@/lib/notificationHandler";
-import { registerAndSavePushToken } from "@/lib/pushTokenRegistration";
+import {
+  flushPendingPushTokenUnregister,
+  registerAndSavePushToken,
+} from "@/lib/pushTokenRegistration";
 
 SplashScreen.preventAutoHideAsync();
 if (Platform.OS !== "web") {
@@ -61,11 +64,13 @@ function RootNavigator() {
     if (!userId || (Platform.OS !== "ios" && Platform.OS !== "android")) return;
 
     let isActive = true;
-    void registerAndSavePushToken().catch((error: unknown) => {
-      if (isActive) {
-        console.error("Gagal mendaftarkan push notification:", error);
-      }
-    });
+    void flushPendingPushTokenUnregister()
+      .then(() => registerAndSavePushToken())
+      .catch((error: unknown) => {
+        if (isActive) {
+          console.error("Gagal mendaftarkan push notification:", error);
+        }
+      });
 
     return () => {
       isActive = false;
@@ -92,14 +97,8 @@ function RootNavigator() {
     };
 
     let isActive = true;
-    const receivedSubscription = Notifications.addNotificationReceivedListener(
-      (notification) => {
-        navigateToNotification(
-          notification.request.identifier,
-          notification.request.content.data,
-        );
-      },
-    );
+    // Do not auto-navigate when a notification merely arrives in the foreground;
+    // navigate only when the user taps it.
     const responseSubscription =
       Notifications.addNotificationResponseReceivedListener((response) => {
         navigateToNotification(
@@ -123,7 +122,6 @@ function RootNavigator() {
 
     return () => {
       isActive = false;
-      receivedSubscription.remove();
       responseSubscription.remove();
     };
   }, [router]);

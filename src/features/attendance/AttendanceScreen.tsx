@@ -3,9 +3,10 @@ import type * as Location from "expo-location";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Platform,
   Pressable,
-  ScrollView,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +16,7 @@ import {
 import { BiometricVerifyButton } from "@/components/BiometricVerifyButton";
 import { LocationCard } from "@/components/LocationCard";
 import { useAuth } from "@/context/AuthContext";
+import { getJakartaDateIso } from "@/lib/dateUtils";
 import {
   cancelScheduledNotification,
   getScheduledAttendanceReminders,
@@ -22,9 +24,15 @@ import {
   type ScheduledAttendanceReminder,
 } from "@/lib/localNotificationService";
 import {
+  isNetworkError,
+  readCache,
+  writeCache,
+} from "@/lib/offlineStorage";
+import {
   clockOut,
-  getAttendanceRecords,
+  getAttendanceRecordsPage,
   submitCheckIn,
+  type AttendanceCursor,
   type AttendanceRecord,
 } from "@/services/attendanceService";
 import type { BiometricType } from "@/hooks/useBiometricAuth";
@@ -43,6 +51,10 @@ function parseReminderTime(value: string): { hour: number; minute: number } | nu
   };
 }
 
+function getAttendanceCacheKey(userId: string): string {
+  return `attendance:${userId}`;
+}
+
 export function AttendanceScreen() {
   const { user } = useAuth();
   const userId = user?.id;
@@ -50,7 +62,12 @@ export function AttendanceScreen() {
   const [isVerified, setIsVerified] = useState(false);
   const [authMethod, setAuthMethod] = useState<BiometricType | null>(null);
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [nextCursor, setNextCursor] = useState<AttendanceCursor | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [checkInReminderTime, setCheckInReminderTime] = useState("08:00");
   const [checkOutReminderTime, setCheckOutReminderTime] = useState("17:00");
@@ -65,37 +82,97 @@ export function AttendanceScreen() {
     Platform.OS !== "web",
   );
 
-  useEffect(() => {
-    if (!userId) {
-      return;
-    }
+  const loadFirstPage = useCallback(
+    async (refresh = false) => {
+      if (!userId) return;
 
-    let isMounted = true;
-    const loadRecords = async () => {
+      if (refresh) {
+        setIsRefreshing(true);
+      }
+
       try {
-        const nextRecords = await getAttendanceRecords(userId);
-        if (isMounted) {
-          setRecords(nextRecords);
-        }
+        const page = await getAttendanceRecordsPage(userId, null);
+        setRecords(page.items);
+        setNextCursor(page.nextCursor);
+        setHasMore(page.hasMore);
+        setIsOffline(false);
+        await writeCache(getAttendanceCacheKey(userId), page.items);
       } catch (error: unknown) {
-        if (isMounted) {
+        if (isNetworkError(error)) {
+          setIsOffline(true);
+          const cached = await readCache<AttendanceRecord[]>(
+            getAttendanceCacheKey(userId),
+          );
+          if (cached) {
+            setRecords(cached);
+          }
+        } else {
           Alert.alert(
             "Gagal Memuat Presensi",
             error instanceof Error ? error.message : "Terjadi kesalahan.",
           );
         }
       } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [userId],
+  );
+
+  const loadMoreRecords = useCallback(async () => {
+    if (!userId || !hasMore || !nextCursor || isLoadingMore || isLoading || isRefreshing) {
+      return;
+    }
+
+    setIsLoadingMore(true);
+    try {
+      const page = await getAttendanceRecordsPage(userId, nextCursor);
+      setRecords((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        const merged = [
+          ...current,
+          ...page.items.filter((item) => !seen.has(item.id)),
+        ];
+        void writeCache(getAttendanceCacheKey(userId), merged);
+        return merged;
+      });
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+      setIsOffline(false);
+    } catch (error: unknown) {
+      if (isNetworkError(error)) {
+        setIsOffline(true);
+      }
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [hasMore, isLoading, isLoadingMore, isRefreshing, nextCursor, userId]);
+
+  useEffect(() => {
+    if (!userId) {
+      return;
+    }
+
+    let isMounted = true;
+    const bootstrap = async () => {
+      const cached = await readCache<AttendanceRecord[]>(
+        getAttendanceCacheKey(userId),
+      );
+      if (isMounted && cached && cached.length > 0) {
+        setRecords(cached);
+        setIsLoading(false);
+      }
+      if (isMounted) {
+        await loadFirstPage(false);
       }
     };
 
-    void loadRecords();
+    void bootstrap();
     return () => {
       isMounted = false;
     };
-  }, [userId]);
+  }, [loadFirstPage, userId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -160,7 +237,7 @@ export function AttendanceScreen() {
     setIsVerified(false);
   }, []);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getJakartaDateIso();
   const activeRecord = records.find(
     (record) => record.work_date === today && record.check_out === null,
   );
@@ -177,56 +254,76 @@ export function AttendanceScreen() {
   );
 
   const handleSubmitCheckIn = async () => {
-    if (!user?.id || !location || !isVerified || !authMethod) {
+    if (!userId || !location || !isVerified || !authMethod) {
       return;
     }
 
     setIsSubmitting(true);
     try {
       const record = await submitCheckIn({
-        userId: user.id,
         latitude: location.coords.latitude,
         longitude: location.coords.longitude,
         accuracy: location.coords.accuracy,
         authMethod,
       });
-      setRecords((current) => [
-        record,
-        ...current.filter((item) => item.id !== record.id),
-      ]);
+      setRecords((current) => {
+        const next = [record, ...current.filter((item) => item.id !== record.id)];
+        void writeCache(getAttendanceCacheKey(userId), next);
+        return next;
+      });
+      setIsOffline(false);
       setIsVerified(false);
       setAuthMethod(null);
       setLocation(null);
       Alert.alert("Check-In Berhasil", "Presensi Anda berhasil disimpan.");
     } catch (error: unknown) {
-      Alert.alert(
-        "Check-In Gagal",
-        error instanceof Error ? error.message : "Terjadi kesalahan.",
-      );
+      if (isNetworkError(error)) {
+        setIsOffline(true);
+        Alert.alert(
+          "Koneksi Terputus",
+          "Check-in memerlukan koneksi ke server agar waktu presensi dapat diverifikasi. Silakan coba lagi saat terhubung.",
+        );
+      } else {
+        Alert.alert(
+          "Check-In Gagal",
+          error instanceof Error ? error.message : "Terjadi kesalahan.",
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleClockOut = async () => {
-    if (!user?.id || !activeRecord) {
+    if (!userId || !activeRecord) {
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const updatedRecord = await clockOut(user.id, activeRecord.id);
-      setRecords((current) =>
-        current.map((record) =>
+      const updatedRecord = await clockOut(activeRecord.id);
+      setRecords((current) => {
+        const next = current.map((record) =>
           record.id === updatedRecord.id ? updatedRecord : record,
-        ),
-      );
+        );
+        void writeCache(getAttendanceCacheKey(userId), next);
+        return next;
+      });
+      setIsOffline(false);
       Alert.alert("Check-Out Berhasil", "Waktu pulang Anda berhasil disimpan.");
     } catch (error: unknown) {
-      Alert.alert(
-        "Check-Out Gagal",
-        error instanceof Error ? error.message : "Terjadi kesalahan.",
-      );
+      if (isNetworkError(error)) {
+        setIsOffline(true);
+        Alert.alert(
+          "Koneksi Terputus",
+          "Check-out memerlukan koneksi ke server agar waktu pulang dapat diverifikasi. Silakan coba lagi saat terhubung.",
+        );
+      } else {
+        Alert.alert(
+          "Check-Out Gagal",
+          error instanceof Error ? error.message : "Terjadi kesalahan.",
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -313,12 +410,54 @@ export function AttendanceScreen() {
     }
   };
 
-  return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.card}>
-        <Text style={styles.title}>
-          Presensi Hari Ini
+  const renderRecordItem = ({ item: record }: { item: AttendanceRecord }) => (
+    <View style={styles.recordCard}>
+      <View style={styles.recordHeader}>
+        <Text style={styles.recordDate}>
+          {new Date(`${record.work_date}T00:00:00`).toLocaleDateString(
+            "id-ID",
+            { day: "2-digit", month: "short", year: "numeric" },
+          )}
         </Text>
+        <Text style={styles.recordStatus}>{record.status}</Text>
+      </View>
+      <Text style={styles.bodyText}>
+        Masuk:{" "}
+        {new Date(record.check_in).toLocaleTimeString("id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })}
+        {"  •  "}
+        Keluar:{" "}
+        {record.check_out
+          ? new Date(record.check_out).toLocaleTimeString("id-ID", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : "Belum"}
+      </Text>
+      <Text style={styles.secondaryText}>
+        {record.auth_method ?? "Metode verifikasi tidak tersedia"}
+        {record.latitude !== null && record.longitude !== null
+          ? ` · ${record.latitude.toFixed(5)}, ${record.longitude.toFixed(5)}`
+          : ""}
+        {record.accuracy !== null ? ` · ±${record.accuracy} m` : ""}
+      </Text>
+    </View>
+  );
+
+  const listHeader = (
+    <View style={styles.headerSections}>
+      {isOffline ? (
+        <View accessibilityRole="alert" style={styles.offlineBanner}>
+          <Text style={styles.offlineBannerText}>
+            Sedang offline — menampilkan riwayat presensi dari cache lokal.
+          </Text>
+        </View>
+      ) : null}
+
+      <View style={styles.card}>
+        <Text style={styles.title}>Presensi Hari Ini</Text>
         <Text style={styles.secondaryText}>
           {new Date().toLocaleDateString("id-ID", {
             weekday: "long",
@@ -341,9 +480,7 @@ export function AttendanceScreen() {
         <>
           <LocationCard onLocationFetched={onLocationFetched} />
           <View style={styles.card}>
-            <Text style={styles.sectionTitle}>
-              Verifikasi Identitas
-            </Text>
+            <Text style={styles.sectionTitle}>Verifikasi Identitas</Text>
             <BiometricVerifyButton
               onVerified={onVerified}
               onVerificationReset={onVerificationReset}
@@ -362,14 +499,12 @@ export function AttendanceScreen() {
               {isSubmitting ? (
                 <ActivityIndicator color="#ffffff" />
               ) : (
-                <Text style={styles.buttonText}>
-                  Submit Check-In
-                </Text>
+                <Text style={styles.buttonText}>Submit Check-In</Text>
               )}
             </Pressable>
             <Text style={styles.hint}>
               Tombol aktif setelah lokasi diperoleh dan biometrik berhasil
-              diverifikasi.
+              diverifikasi. Waktu dicatat oleh server (Asia/Jakarta).
             </Text>
           </View>
         </>
@@ -533,67 +668,74 @@ export function AttendanceScreen() {
         ) : null}
       </View>
 
-      <Text style={styles.sectionTitle}>
-        Riwayat Presensi
-      </Text>
-      {isLoading ? (
-        <ActivityIndicator />
-      ) : records.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.secondaryText}>
-            Belum ada riwayat presensi.
-          </Text>
-        </View>
-      ) : (
-        records.map((record) => (
-          <View key={record.id} style={styles.recordCard}>
-            <View style={styles.recordHeader}>
-              <Text style={styles.recordDate}>
-                {new Date(`${record.work_date}T00:00:00`).toLocaleDateString(
-                  "id-ID",
-                  { day: "2-digit", month: "short", year: "numeric" },
-                )}
-              </Text>
-              <Text style={styles.recordStatus}>
-                {record.status}
-              </Text>
-            </View>
-            <Text style={styles.bodyText}>
-              Masuk:{" "}
-              {new Date(record.check_in).toLocaleTimeString("id-ID", {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-              {"  •  "}
-              Keluar:{" "}
-              {record.check_out
-                ? new Date(record.check_out).toLocaleTimeString("id-ID", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "Belum"}
-            </Text>
+      <Text style={styles.sectionTitle}>Riwayat Presensi</Text>
+    </View>
+  );
+
+  return (
+    <FlatList
+      data={records}
+      keyExtractor={(item) => item.id}
+      renderItem={renderRecordItem}
+      ListHeaderComponent={listHeader}
+      ListEmptyComponent={
+        isLoading ? (
+          <ActivityIndicator style={styles.loader} />
+        ) : (
+          <View style={styles.card}>
             <Text style={styles.secondaryText}>
-              {record.auth_method ?? "Metode verifikasi tidak tersedia"}
-              {record.latitude !== null && record.longitude !== null
-                ? ` · ${record.latitude.toFixed(5)}, ${record.longitude.toFixed(5)}`
-                : ""}
-              {record.accuracy !== null
-                ? ` · ±${record.accuracy} m`
-                : ""}
+              Belum ada riwayat presensi.
             </Text>
           </View>
-        ))
-      )}
-    </ScrollView>
+        )
+      }
+      ListFooterComponent={
+        isLoadingMore ? <ActivityIndicator style={styles.footerLoader} /> : undefined
+      }
+      onEndReached={() => void loadMoreRecords()}
+      onEndReachedThreshold={0.4}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={() => void loadFirstPage(true)}
+          tintColor="#4F46E5"
+        />
+      }
+      contentContainerStyle={styles.content}
+      ItemSeparatorComponent={() => <View style={styles.separator} />}
+    />
   );
 }
 
 const styles = StyleSheet.create({
   content: {
     padding: 20,
-    gap: 16,
     paddingBottom: 36,
+  },
+  headerSections: {
+    gap: 16,
+    marginBottom: 16,
+  },
+  separator: {
+    height: 12,
+  },
+  loader: {
+    marginVertical: 20,
+  },
+  footerLoader: {
+    marginVertical: 16,
+  },
+  offlineBanner: {
+    backgroundColor: "#FEF3C7",
+    borderColor: "#F59E0B",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+  },
+  offlineBannerText: {
+    color: "#92400E",
+    fontSize: 13,
+    fontWeight: "600",
   },
   card: {
     backgroundColor: "#FFFFFF",
@@ -647,6 +789,7 @@ const styles = StyleSheet.create({
   },
   hint: {
     fontSize: 13,
+    color: "#4B5563",
   },
   reminderControl: {
     gap: 8,

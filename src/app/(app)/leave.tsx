@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   Pressable,
   RefreshControl,
@@ -17,10 +18,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   createLeaveRequest,
   deleteLeaveRequest,
-  getAllLeaveRequests,
-  getMyLeaveRequests,
+  flushQueuedLeaveRequests,
+  getAllLeaveRequestsPage,
+  getMyLeaveRequestsPage,
   updateLeaveRequest,
   updatePendingLeaveRequest,
+  type LeaveCursor,
   type LeaveRequest,
   type LeaveRequestInput,
 } from "@/services/leaveRequestApi";
@@ -32,6 +35,15 @@ import {
   canEditAllPendingLeaveRequests,
   getTrustedAccessRole,
 } from "@/lib/authorization";
+import {
+  enqueueLeaveRequest,
+  generateClientUuid,
+  getQueuedLeaveRequests,
+  isNetworkError,
+  readCache,
+  writeCache,
+  type QueuedLeaveRequest,
+} from "@/lib/offlineStorage";
 
 const EMPTY_FORM = {
   type: "",
@@ -49,15 +61,25 @@ function isValidDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function getLeaveCacheKey(userId: string, canViewAll: boolean): string {
+  return `leave:${canViewAll ? "all" : "mine"}:${userId}`;
+}
+
 export function LeaveContent() {
   const { user } = useAuth();
+  const userId = user?.id;
   const canApproveRequests = canAccessEmployeeDirectory(
     getTrustedAccessRole(user?.app_metadata),
   );
   const canEditAllRequests = canEditAllPendingLeaveRequests(user?.app_metadata);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
+  const [queuedRequests, setQueuedRequests] = useState<QueuedLeaveRequest[]>([]);
+  const [nextCursor, setNextCursor] = useState<LeaveCursor | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionErrorMessage, setActionErrorMessage] = useState<string | null>(null);
@@ -67,58 +89,129 @@ export function LeaveContent() {
   const [requestToAccept, setRequestToAccept] = useState<LeaveRequest | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
-  const loadRequests = useCallback(async (refresh = false) => {
-    if (refresh) {
-      setIsRefreshing(true);
-    }
+  const loadRequests = useCallback(
+    async (refresh = false) => {
+      if (refresh) {
+        setIsRefreshing(true);
+      }
 
-    try {
-      const data = canEditAllRequests
-        ? await getAllLeaveRequests()
-        : await getMyLeaveRequests();
-      setRequests(data);
-      setErrorMessage(null);
-    } catch (error: unknown) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Terjadi kesalahan saat memuat pengajuan cuti.",
-      );
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  }, [canEditAllRequests]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    void (canEditAllRequests ? getAllLeaveRequests() : getMyLeaveRequests())
-      .then((data) => {
-        if (isMounted) {
-          setRequests(data);
-          setErrorMessage(null);
+      try {
+        if (userId) {
+          const flushResult = await flushQueuedLeaveRequests(userId);
+          setQueuedRequests(flushResult.remaining);
+          if (flushResult.sentCount > 0) {
+            setSuccessMessage(
+              `${flushResult.sentCount} pengajuan cuti dari antrean offline berhasil dikirim.`,
+            );
+          }
         }
-      })
-      .catch((error: unknown) => {
-        if (isMounted) {
+
+        const page = canEditAllRequests
+          ? await getAllLeaveRequestsPage(null)
+          : await getMyLeaveRequestsPage(null);
+
+        setRequests(page.items);
+        setNextCursor(page.nextCursor);
+        setHasMore(page.hasMore);
+        setIsOffline(false);
+        setErrorMessage(null);
+        if (userId) {
+          await writeCache(
+            getLeaveCacheKey(userId, canEditAllRequests),
+            page.items,
+          );
+        }
+      } catch (error: unknown) {
+        if (isNetworkError(error)) {
+          setIsOffline(true);
+          if (userId) {
+            const cached = await readCache<LeaveRequest[]>(
+              getLeaveCacheKey(userId, canEditAllRequests),
+            );
+            if (cached) {
+              setRequests(cached);
+            }
+          }
+        } else {
           setErrorMessage(
             error instanceof Error
               ? error.message
               : "Terjadi kesalahan saat memuat pengajuan cuti.",
           );
         }
-      })
-      .finally(() => {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      });
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [canEditAllRequests, userId],
+  );
 
+  const loadMoreRequests = useCallback(async () => {
+    if (!hasMore || !nextCursor || isLoadingMore || isLoading || isRefreshing) {
+      return;
+    }
+
+    setIsLoadingMore(true);
+    try {
+      const page = canEditAllRequests
+        ? await getAllLeaveRequestsPage(nextCursor)
+        : await getMyLeaveRequestsPage(nextCursor);
+
+      setRequests((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        const merged = [
+          ...current,
+          ...page.items.filter((item) => !seen.has(item.id)),
+        ];
+        if (userId) {
+          void writeCache(
+            getLeaveCacheKey(userId, canEditAllRequests),
+            merged,
+          );
+        }
+        return merged;
+      });
+      setNextCursor(page.nextCursor);
+      setHasMore(page.hasMore);
+      setIsOffline(false);
+    } catch (error: unknown) {
+      if (isNetworkError(error)) {
+        setIsOffline(true);
+      }
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [canEditAllRequests, hasMore, isLoading, isLoadingMore, isRefreshing, nextCursor, userId]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const bootstrap = async () => {
+      if (userId) {
+        const [cached, queued] = await Promise.all([
+          readCache<LeaveRequest[]>(getLeaveCacheKey(userId, canEditAllRequests)),
+          getQueuedLeaveRequests(userId),
+        ]);
+        if (isMounted) {
+          setQueuedRequests(queued);
+          if (cached && cached.length > 0) {
+            setRequests(cached);
+            setIsLoading(false);
+          }
+        }
+      }
+
+      if (isMounted) {
+        await loadRequests(false);
+      }
+    };
+
+    void bootstrap();
     return () => {
       isMounted = false;
     };
-  }, [canEditAllRequests]);
+  }, [canEditAllRequests, loadRequests, userId]);
 
   const openCreateForm = () => {
     setEditingRequest(null);
@@ -170,7 +263,29 @@ export function LeaveContent() {
           await updateLeaveRequest(editingRequest.id, input);
         }
       } else {
-        await createLeaveRequest(input);
+        const clientId = generateClientUuid();
+        try {
+          await createLeaveRequest(input, clientId);
+        } catch (createError: unknown) {
+          if (userId && isNetworkError(createError)) {
+            const nextQueue = await enqueueLeaveRequest({
+              id: clientId,
+              userId,
+              ...input,
+              createdAt: new Date().toISOString(),
+            });
+            setQueuedRequests(nextQueue);
+            setIsOffline(true);
+            setFormVisible(false);
+            setEditingRequest(null);
+            setForm(EMPTY_FORM);
+            setSuccessMessage(
+              "Pengajuan cuti disimpan ke antrean offline dan akan dikirim ulang otomatis saat terhubung.",
+            );
+            return;
+          }
+          throw createError;
+        }
       }
 
       setFormVisible(false);
@@ -255,6 +370,130 @@ export function LeaveContent() {
     }
   };
 
+  const renderRequestItem = ({ item: request }: { item: LeaveRequest }) => (
+    <View style={styles.requestCard}>
+      <View style={styles.requestHeading}>
+        <Text style={styles.requestType}>{request.type}</Text>
+        <View
+          style={[
+            styles.statusBadge,
+            request.status === "Pending"
+              ? styles.pendingBadge
+              : styles.processedBadge,
+          ]}
+        >
+          <Text
+            style={[
+              styles.statusText,
+              request.status === "Pending"
+                ? styles.pendingText
+                : styles.processedText,
+            ]}
+          >
+            {request.status === "Accepted" ? "Diterima" : request.status}
+          </Text>
+        </View>
+      </View>
+      {canEditAllRequests ? (
+        <Text style={styles.applicant}>Pemohon: {request.user_id}</Text>
+      ) : null}
+      <Text style={styles.dates}>
+        {request.start_date} s/d {request.end_date}
+      </Text>
+      <Text style={styles.reason}>{request.reason}</Text>
+      {request.status === "Pending" &&
+      (canEditAllRequests || request.user_id === user?.id) ? (
+        <View style={styles.requestActions}>
+          {canApproveRequests ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => handleAccept(request)}
+              disabled={isSaving}
+              style={({ pressed }) => [
+                styles.acceptButton,
+                pressed && styles.acceptButtonPressed,
+                isSaving && styles.buttonDisabled,
+              ]}
+            >
+              <Text style={styles.acceptButtonText}>Terima</Text>
+            </Pressable>
+          ) : null}
+          {canEditAllRequests || request.user_id === user?.id ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openEditForm(request)}
+              disabled={isSaving}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                pressed && styles.secondaryButtonPressed,
+                isSaving && styles.buttonDisabled,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Edit</Text>
+            </Pressable>
+          ) : null}
+          {request.user_id === user?.id ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => handleDelete(request)}
+              disabled={isSaving}
+              style={({ pressed }) => [
+                styles.deleteButton,
+                pressed && styles.deleteButtonPressed,
+                isSaving && styles.buttonDisabled,
+              ]}
+            >
+              <Text style={styles.deleteButtonText}>Hapus</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const listHeader = (
+    <View style={styles.listHeader}>
+      {isOffline ? (
+        <View accessibilityRole="alert" style={styles.offlineBanner}>
+          <Text style={styles.offlineBannerText}>
+            Sedang offline — menampilkan data dari cache lokal.
+          </Text>
+        </View>
+      ) : null}
+
+      {queuedRequests.length > 0 ? (
+        <View style={styles.queueSection}>
+          <View style={styles.queueHeaderRow}>
+            <Text style={styles.queueTitle}>
+              Antrean Offline ({queuedRequests.length})
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void loadRequests(true)}
+              style={styles.retryQueueButton}
+            >
+              <Text style={styles.retryQueueText}>Kirim ulang</Text>
+            </Pressable>
+          </View>
+          {queuedRequests.map((item) => (
+            <View key={item.id} style={styles.queuedCard}>
+              <View style={styles.requestHeading}>
+                <Text style={styles.requestType}>{item.type}</Text>
+                <View style={styles.queuedBadge}>
+                  <Text style={styles.queuedBadgeText}>Menunggu kirim</Text>
+                </View>
+              </View>
+              <Text style={styles.dates}>
+                {item.start_date} s/d {item.end_date}
+              </Text>
+              <Text style={styles.reason}>{item.reason}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+
   return (
     <>
       <View style={styles.content}>
@@ -305,7 +544,28 @@ export function LeaveContent() {
         {isLoading ? (
           <ActivityIndicator style={styles.loader} size="large" color="#4F46E5" />
         ) : (
-          <ScrollView
+          <FlatList
+            data={requests}
+            keyExtractor={(item) => item.id}
+            renderItem={renderRequestItem}
+            ListHeaderComponent={listHeader}
+            ListEmptyComponent={
+              !errorMessage && queuedRequests.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyTitle}>Belum ada pengajuan cuti</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Tarik layar ke bawah untuk memperbarui daftar.
+                  </Text>
+                </View>
+              ) : undefined
+            }
+            ListFooterComponent={
+              isLoadingMore ? (
+                <ActivityIndicator style={styles.footerLoader} color="#4F46E5" />
+              ) : undefined
+            }
+            onEndReached={() => void loadMoreRequests()}
+            onEndReachedThreshold={0.4}
             contentContainerStyle={styles.listContent}
             refreshControl={
               <RefreshControl
@@ -314,104 +574,7 @@ export function LeaveContent() {
                 tintColor="#4F46E5"
               />
             }
-          >
-            {requests.length === 0 && !errorMessage ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>Belum ada pengajuan cuti</Text>
-                <Text style={styles.emptySubtitle}>
-                  Tarik layar ke bawah untuk memperbarui daftar.
-                </Text>
-              </View>
-            ) : null}
-
-            {requests.map((request) => (
-              <View key={request.id} style={styles.requestCard}>
-                <View style={styles.requestHeading}>
-                  <Text style={styles.requestType}>{request.type}</Text>
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      request.status === "Pending"
-                        ? styles.pendingBadge
-                        : styles.processedBadge,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusText,
-                        request.status === "Pending"
-                          ? styles.pendingText
-                          : styles.processedText,
-                      ]}
-                    >
-                      {request.status === "Accepted"
-                        ? "Diterima"
-                        : request.status}
-                    </Text>
-                  </View>
-                </View>
-                {canEditAllRequests ? (
-                  <Text style={styles.applicant}>
-                    Pemohon: {request.user_id}
-                  </Text>
-                ) : null}
-                <Text style={styles.dates}>
-                  {request.start_date} s/d {request.end_date}
-                </Text>
-                <Text style={styles.reason}>{request.reason}</Text>
-                {request.status === "Pending" &&
-                (canEditAllRequests || request.user_id === user?.id) ? (
-                  <View style={styles.requestActions}>
-                    {canApproveRequests ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => handleAccept(request)}
-                        disabled={isSaving}
-                        style={({ pressed }) => [
-                          styles.acceptButton,
-                          pressed && styles.acceptButtonPressed,
-                          isSaving && styles.buttonDisabled,
-                        ]}
-                      >
-                        <Text style={styles.acceptButtonText}>Terima</Text>
-                      </Pressable>
-                    ) : null}
-                    {canEditAllRequests ||
-                    request.user_id === user?.id ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => openEditForm(request)}
-                        disabled={isSaving}
-                        style={({ pressed }) => [
-                          styles.secondaryButton,
-                          pressed && styles.secondaryButtonPressed,
-                          isSaving && styles.buttonDisabled,
-                        ]}
-                      >
-                        <Text style={styles.secondaryButtonText}>Edit</Text>
-                      </Pressable>
-                    ) : null}
-                    {request.user_id === user?.id ? (
-                      <>
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => handleDelete(request)}
-                          disabled={isSaving}
-                          style={({ pressed }) => [
-                            styles.deleteButton,
-                            pressed && styles.deleteButtonPressed,
-                            isSaving && styles.buttonDisabled,
-                          ]}
-                        >
-                          <Text style={styles.deleteButtonText}>Hapus</Text>
-                        </Pressable>
-                      </>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            ))}
-          </ScrollView>
+          />
         )}
       </View>
 
@@ -595,7 +758,49 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
   loader: { marginTop: 48 },
+  footerLoader: { marginVertical: 16 },
   listContent: { paddingBottom: 28, flexGrow: 1 },
+  listHeader: { gap: 12, marginBottom: 12 },
+  offlineBanner: {
+    backgroundColor: "#FEF3C7",
+    borderColor: "#F59E0B",
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+  },
+  offlineBannerText: {
+    color: "#92400E",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  queueSection: { gap: 8 },
+  queueHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  queueTitle: { color: "#3730A3", fontWeight: "700", fontSize: 13 },
+  retryQueueButton: {
+    backgroundColor: "#E0E7FF",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  retryQueueText: { color: "#3730A3", fontWeight: "700", fontSize: 12 },
+  queuedCard: {
+    backgroundColor: "#EEF2FF",
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#C7D2FE",
+  },
+  queuedBadge: {
+    backgroundColor: "#E0E7FF",
+    borderRadius: 20,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  queuedBadgeText: { color: "#3730A3", fontWeight: "700", fontSize: 11 },
   requestCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 12,

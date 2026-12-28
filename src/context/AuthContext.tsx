@@ -7,6 +7,7 @@ import {
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 
+import { unregisterCurrentPushToken } from "@/lib/pushTokenRegistration";
 import { supabase } from "@/lib/supabase";
 
 interface AuthResult {
@@ -104,6 +105,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const signOut = async (): Promise<AuthResult> => {
     try {
+      await unregisterCurrentPushToken();
       const { error } = await supabase.auth.signOut();
       if (!error) setSession(null);
       return { error: error?.message ?? null };
