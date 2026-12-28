@@ -5,7 +5,6 @@ import {
   Modal,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
   createLeaveRequest,
@@ -25,6 +25,7 @@ import {
   type LeaveRequestInput,
 } from "@/services/leaveRequestApi";
 import { approveLeaveRequestAndNotify } from "@/services/leaveApprovalNotificationApi";
+import { DatePickerField } from "@/components/DatePickerField";
 import { useAuth } from "@/context/AuthContext";
 import {
   canAccessEmployeeDirectory,
@@ -151,7 +152,7 @@ export function LeaveContent() {
     if (!isValidDate(input.start_date) || !isValidDate(input.end_date)) {
       Alert.alert(
         "Tanggal tidak valid",
-        "Gunakan format tanggal YYYY-MM-DD yang valid.",
+        "Silakan pilih tanggal mulai dan tanggal selesai yang valid.",
       );
       return;
     }
@@ -436,26 +437,30 @@ export function LeaveContent() {
                 maxLength={100}
               />
 
-              <Text style={styles.inputLabel}>Tanggal mulai (YYYY-MM-DD) *</Text>
-              <TextInput
-                style={styles.input}
+              <DatePickerField
+                label="Tanggal mulai *"
                 value={form.start_date}
-                onChangeText={(start_date) =>
-                  setForm((current) => ({ ...current, start_date }))
+                placeholder="Pilih tanggal mulai"
+                onChange={(start_date) =>
+                  setForm((current) => ({
+                    ...current,
+                    start_date,
+                    end_date:
+                      current.end_date && current.end_date < start_date
+                        ? start_date
+                        : current.end_date,
+                  }))
                 }
-                placeholder="2026-12-01"
-                autoCapitalize="none"
               />
 
-              <Text style={styles.inputLabel}>Tanggal selesai (YYYY-MM-DD) *</Text>
-              <TextInput
-                style={styles.input}
+              <DatePickerField
+                label="Tanggal selesai *"
                 value={form.end_date}
-                onChangeText={(end_date) =>
+                placeholder="Pilih tanggal selesai"
+                minDate={form.start_date || undefined}
+                onChange={(end_date) =>
                   setForm((current) => ({ ...current, end_date }))
                 }
-                placeholder="2026-12-03"
-                autoCapitalize="none"
               />
 
               <Text style={styles.inputLabel}>Alasan *</Text>
@@ -554,7 +559,7 @@ export function LeaveContent() {
 
 export default function LeaveScreen() {
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
         <Text style={styles.title}>Pengajuan Cuti</Text>

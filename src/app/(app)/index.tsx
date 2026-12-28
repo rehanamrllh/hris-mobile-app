@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
 import { LeaveContent } from "@/app/(app)/leave";
@@ -7,14 +7,14 @@ import {
   canAccessEmployeeDirectory,
   getAccessRole,
 } from "@/lib/authorization";
-import { getEmployees } from "@/services/employeeApi";
-import type { ExternalEmployee } from "@/types/externalEmployee";
+import {
+  getRegisteredEmployees,
+  type RegisteredEmployee,
+} from "@/services/employeeApi";
 import {
   Alert,
   FlatList,
-  Modal,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -22,8 +22,10 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export interface Employee {
+  key: string;
   id: string;
   name: string;
   division: string;
@@ -42,75 +44,21 @@ const AVATAR_COLORS = [
   "#8B5CF6",
 ];
 
-const mapExternalEmployeeToEmployee = (
-  user: ExternalEmployee,
+const ALL_DIVISIONS_LABEL = "Semua";
+
+const mapRegisteredEmployeeToEmployee = (
+  user: RegisteredEmployee,
   index: number,
 ): Employee => ({
-  id: `EMP-${String(user.id).padStart(3, "0")}`,
-  name: `${user.firstName} ${user.lastName}`,
-  division: user.company.department,
-  role: user.company.title,
+  key: user.id,
+  id: `EMP-${user.id.slice(0, 8).toUpperCase()}`,
+  name: user.full_name,
+  division: user.division,
+  role: user.role,
   email: user.email,
   avatarBg: AVATAR_COLORS[index % AVATAR_COLORS.length],
-  status: user.id % 2 === 0 ? "Remote" : "Active",
+  status: "Active",
 });
-
-const INITIAL_EMPLOYEES: Employee[] = [
-  {
-    id: "EMP-001",
-    name: "Budi Santoso",
-    division: "Engineering",
-    role: "Senior React Native Developer",
-    email: "budi.santoso@company.com",
-    avatarBg: "#4F46E5",
-    status: "Active",
-  },
-  {
-    id: "EMP-002",
-    name: "Siti Rahmawati",
-    division: "Human Resources",
-    role: "HR Business Partner Manager",
-    email: "siti.rahmawati@company.com",
-    avatarBg: "#EC4899",
-    status: "Active",
-  },
-  {
-    id: "EMP-003",
-    name: "Andi Wijaya",
-    division: "Product Design",
-    role: "Lead UI/UX Designer",
-    email: "andi.wijaya@company.com",
-    avatarBg: "#10B981",
-    status: "Remote",
-  },
-  {
-    id: "EMP-004",
-    name: "Dewi Lestari",
-    division: "Marketing & PR",
-    role: "Digital Marketing Specialist",
-    email: "dewi.lestari@company.com",
-    avatarBg: "#F59E0B",
-    status: "On Leave",
-  },
-  {
-    id: "EMP-005",
-    name: "Rian Pratama",
-    division: "Engineering",
-    role: "DevOps & Cloud Engineer",
-    email: "rian.pratama@company.com",
-    avatarBg: "#3B82F6",
-    status: "Active",
-  },
-  {
-    id: "EMP-006",
-    name: "Nadia Putri",
-    division: "Finance & Accounting",
-    role: "Senior Financial Analyst",
-    email: "nadia.putri@company.com",
-    avatarBg: "#8B5CF6",
-    status: "Active",
-  },
-];
 
 export default function HRISApp() {
   const router = useRouter();
@@ -120,70 +68,107 @@ export default function HRISApp() {
   const [activeTab, setActiveTab] = useState<
     "directory" | "attendance" | "leave" | "profile"
   >(canAccessDirectory ? "directory" : "attendance");
-  const [employees, setEmployees] = useState<Employee[]>(INITIAL_EMPLOYEES);
-  const [externalApiCount, setExternalApiCount] = useState(0);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedDivision, setSelectedDivision] = useState("All");
+  const [selectedDivision, setSelectedDivision] = useState(ALL_DIVISIONS_LABEL);
   const [isLoading, setIsLoading] = useState(canAccessDirectory);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const [addEmpModalVisible, setAddEmpModalVisible] = useState(false);
-  const [newEmpName, setNewEmpName] = useState("");
-  const [newEmpRole, setNewEmpRole] = useState("");
-  const [newEmpDivision, setNewEmpDivision] = useState("Engineering");
-  const [newEmpEmail, setNewEmpEmail] = useState("");
+  const refreshRegisteredEmployees = useCallback(async () => {
+    if (!canAccessDirectory) {
+      return;
+    }
+
+    setIsRefreshing(true);
+    setDirectoryError(null);
+
+    try {
+      const registeredUsers = await getRegisteredEmployees();
+      setEmployees(registeredUsers.map(mapRegisteredEmployeeToEmployee));
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Data pegawai terdaftar gagal dimuat.";
+      setDirectoryError(message);
+      setEmployees([]);
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [canAccessDirectory]);
 
   useEffect(() => {
     if (!canAccessDirectory) {
       return;
     }
 
-    const controller = new AbortController();
+    let isMounted = true;
 
-    const loadExternalEmployees = async () => {
+    const loadInitialEmployees = async () => {
       try {
-        const { users } = await getEmployees(controller.signal);
-        setExternalApiCount(users.length);
-        setEmployees(users.map(mapExternalEmployeeToEmployee));
-      } catch (error) {
-        if (controller.signal.aborted) {
+        const registeredUsers = await getRegisteredEmployees();
+        if (!isMounted) {
           return;
         }
-
+        setDirectoryError(null);
+        setEmployees(registeredUsers.map(mapRegisteredEmployeeToEmployee));
+      } catch (error) {
+        if (!isMounted) {
+          return;
+        }
         const message =
           error instanceof Error
             ? error.message
-            : "Data pegawai dari External API gagal dimuat.";
-        Alert.alert(
-          "Gagal Memuat Data",
-          `${message} Data lokal akan digunakan.`,
-        );
+            : "Data pegawai terdaftar gagal dimuat.";
+        setDirectoryError(message);
+        setEmployees([]);
       } finally {
-        if (!controller.signal.aborted) {
+        if (isMounted) {
           setIsLoading(false);
         }
       }
     };
 
-    void loadExternalEmployees();
-    return () => controller.abort();
+    void loadInitialEmployees();
+    return () => {
+      isMounted = false;
+    };
   }, [canAccessDirectory]);
 
-  const divisions = [
-    "All",
-    "Engineering",
-    "Human Resources",
-    "Product Design",
-    "Marketing & PR",
-    "Finance & Accounting",
-  ];
+  const registeredDivisions = useMemo(() => {
+    const uniqueDivisions = Array.from(
+      new Set(
+        employees
+          .map((emp) => emp.division.trim())
+          .filter((division) => division.length > 0),
+      ),
+    ).sort((a, b) => a.localeCompare(b, "id"));
+
+    return uniqueDivisions;
+  }, [employees]);
+
+  const divisions = useMemo(
+    () => [ALL_DIVISIONS_LABEL, ...registeredDivisions],
+    [registeredDivisions],
+  );
+
+  const activeDivision = divisions.includes(selectedDivision)
+    ? selectedDivision
+    : ALL_DIVISIONS_LABEL;
 
   const filteredEmployees = employees.filter((emp) => {
+    const query = searchQuery.trim().toLowerCase();
     const matchesSearch =
-      emp.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      emp.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      emp.id.toLowerCase().includes(searchQuery.toLowerCase());
+      query.length === 0 ||
+      emp.name.toLowerCase().includes(query) ||
+      emp.role.toLowerCase().includes(query) ||
+      emp.division.toLowerCase().includes(query) ||
+      emp.email.toLowerCase().includes(query) ||
+      emp.id.toLowerCase().includes(query);
     const matchesDivision =
-      selectedDivision === "All" || emp.division === selectedDivision;
+      activeDivision === ALL_DIVISIONS_LABEL ||
+      emp.division === activeDivision;
     return matchesSearch && matchesDivision;
   });
   const metadata = user?.user_metadata ?? {};
@@ -200,6 +185,7 @@ export default function HRISApp() {
       ? metadata.role.trim()
       : "Pegawai";
   const profileEmployee: Employee = {
+    key: user?.id ?? "profile",
     id: user?.id ? `USR-${user.id.substring(0, 8).toUpperCase()}` : "-",
     name: profileName,
     division: profileDivision,
@@ -221,41 +207,6 @@ export default function HRISApp() {
   const handleSignOut = async () => {
     const result = await signOut();
     if (result.error) Alert.alert("Gagal keluar", result.error);
-  };
-
-  const handleAddEmployee = () => {
-    if (!canAccessDirectory) {
-      setAddEmpModalVisible(false);
-      Alert.alert("Akses Ditolak", "Hanya manager ke atas yang dapat menambah pegawai.");
-      return;
-    }
-
-    if (!newEmpName.trim() || !newEmpRole.trim()) {
-      Alert.alert("Peringatan", "Mohon isi nama dan jabatan pegawai.");
-      return;
-    }
-
-    const randomColor =
-      AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
-
-    const newEmp: Employee = {
-      id: `EMP-00${employees.length + 1}`,
-      name: newEmpName,
-      role: newEmpRole,
-      division: newEmpDivision,
-      email:
-        newEmpEmail ||
-        `${newEmpName.toLowerCase().replace(/\s+/g, ".")}@company.com`,
-      avatarBg: randomColor,
-      status: "Active",
-    };
-
-    setEmployees([newEmp, ...employees]);
-    setAddEmpModalVisible(false);
-    setNewEmpName("");
-    setNewEmpRole("");
-    setNewEmpEmail("");
-    Alert.alert("Sukses", "Pegawai baru berhasil ditambahkan!");
   };
 
   const renderEmployeeCard = ({ item }: { item: Employee }) => {
@@ -349,7 +300,7 @@ export default function HRISApp() {
   };
 
   return (
-    <SafeAreaView style={styles.safeContainer}>
+    <SafeAreaView style={styles.safeContainer} edges={["top", "left", "right"]}>
       <StatusBar barStyle="light-content" />
 
       {isLoading ? (
@@ -367,23 +318,6 @@ export default function HRISApp() {
               Employee Management System
             </Text>
           </View>
-          {canAccessDirectory ? (
-            <Pressable
-              style={styles.addEmployeeBtnHeader}
-              onPress={() => {
-                if (!canAccessDirectory) {
-                  Alert.alert(
-                    "Akses Ditolak",
-                    "Hanya manager ke atas yang dapat menambah pegawai.",
-                  );
-                  return;
-                }
-                setAddEmpModalVisible(true);
-              }}
-            >
-              <Text style={styles.addEmployeeBtnText}>+ Employee</Text>
-            </Pressable>
-          ) : null}
         </View>
 
         <View style={styles.statsContainer}>
@@ -394,16 +328,16 @@ export default function HRISApp() {
           <View style={styles.statDivider} />
           <View style={styles.statBox}>
             <Text style={styles.statNumber}>
-              {employees.filter((e) => e.status === "Active").length}
+              {registeredDivisions.length}
             </Text>
-            <Text style={styles.statLabel}>Aktif</Text>
+            <Text style={styles.statLabel}>Divisi</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statBox}>
             <Text style={styles.statNumber}>
-              {employees.filter((e) => e.status === "Remote").length}
+              {employees.filter((e) => e.status === "Active").length}
             </Text>
-            <Text style={styles.statLabel}>Remote</Text>
+            <Text style={styles.statLabel}>Aktif</Text>
           </View>
         </View>
           </View>
@@ -481,7 +415,7 @@ export default function HRISApp() {
             <View style={styles.searchSection}>
               <TextInput
                 style={styles.searchInput}
-                placeholder="Cari nama, role, atau ID..."
+                placeholder="Cari nama, divisi, role, email, atau ID..."
                 placeholderTextColor="#9CA3AF"
                 value={searchQuery}
                 onChangeText={setSearchQuery}
@@ -495,7 +429,7 @@ export default function HRISApp() {
                 data={divisions}
                 keyExtractor={(item) => item}
                 renderItem={({ item }) => {
-                  const isSelected = selectedDivision === item;
+                  const isSelected = activeDivision === item;
                   return (
                     <Pressable
                       style={[
@@ -518,20 +452,39 @@ export default function HRISApp() {
               />
             </View>
 
-            <FlatList
-              data={filteredEmployees}
-              keyExtractor={(item) => item.id}
-              renderItem={renderEmployeeCard}
-              contentContainerStyle={styles.listContent}
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <Text style={styles.emptyTitle}>Data Tidak Ditemukan</Text>
-                  <Text style={styles.emptySubtitle}>
-                    Tidak ada pegawai yang sesuai dengan pencarian Anda.
-                  </Text>
-                </View>
-              }
-            />
+            {directoryError ? (
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyTitle}>
+                  Gagal Memuat Direktori Pegawai
+                </Text>
+                <Text style={styles.emptySubtitle}>{directoryError}</Text>
+                <Pressable
+                  style={styles.retryButton}
+                  onPress={() => void refreshRegisteredEmployees()}
+                >
+                  <Text style={styles.retryButtonText}>Coba Lagi</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <FlatList
+                data={filteredEmployees}
+                keyExtractor={(item) => item.key}
+                renderItem={renderEmployeeCard}
+                refreshing={isRefreshing}
+                onRefresh={() => void refreshRegisteredEmployees()}
+                contentContainerStyle={styles.listContent}
+                ListEmptyComponent={
+                  <View style={styles.emptyContainer}>
+                    <Text style={styles.emptyTitle}>Data Tidak Ditemukan</Text>
+                    <Text style={styles.emptySubtitle}>
+                      {employees.length === 0
+                        ? "Belum ada pegawai yang terdaftar."
+                        : "Tidak ada pegawai yang sesuai dengan pencarian atau filter divisi."}
+                    </Text>
+                  </View>
+                }
+              />
+            )}
           </>
         )}
         {activeTab === "attendance" && (
@@ -618,87 +571,6 @@ export default function HRISApp() {
           </ScrollView>
         )}
           </View>
-          <Modal
-        visible={canAccessDirectory && addEmpModalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setAddEmpModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Tambah Pegawai Baru</Text>
-
-            <Text style={styles.inputLabel}>Nama Lengkap *</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Contoh: Ahmad Rizky"
-              value={newEmpName}
-              onChangeText={setNewEmpName}
-            />
-
-            <Text style={styles.inputLabel}>Jabatan / Role *</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Contoh: Frontend Developer"
-              value={newEmpRole}
-              onChangeText={setNewEmpRole}
-            />
-
-            <Text style={styles.inputLabel}>Divisi</Text>
-            <View style={styles.divisionPickerRow}>
-              {[
-                "Engineering",
-                "Human Resources",
-                "Product Design",
-                "Marketing & PR",
-              ].map((div) => (
-                <Pressable
-                  key={div}
-                  style={[
-                    styles.pickerChip,
-                    newEmpDivision === div && styles.pickerChipActive,
-                  ]}
-                  onPress={() => setNewEmpDivision(div)}
-                >
-                  <Text
-                    style={[
-                      styles.pickerChipText,
-                      newEmpDivision === div && styles.pickerChipTextActive,
-                    ]}
-                  >
-                    {div}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.inputLabel}>Email (Opsional)</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="ahmad@company.com"
-              keyboardType="email-address"
-              value={newEmpEmail}
-              onChangeText={setNewEmpEmail}
-            />
-
-            <View style={styles.modalActions}>
-              <Pressable
-                style={[styles.modalBtn, styles.modalBtnCancel]}
-                onPress={() => setAddEmpModalVisible(false)}
-              >
-                <Text style={styles.modalBtnCancelText}>Batal</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.modalBtn, styles.modalBtnSubmit]}
-                onPress={handleAddEmployee}
-              >
-                <Text style={styles.modalBtnSubmitText}>Simpan</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-          </Modal>
-
         </>
       )}
     </SafeAreaView>
@@ -967,6 +839,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: "#9CA3AF",
     textAlign: "center",
+    paddingHorizontal: 24,
+  },
+  retryButton: {
+    marginTop: 14,
+    backgroundColor: "#4F46E5",
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  retryButtonText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "600",
   },
 
   clockCard: {

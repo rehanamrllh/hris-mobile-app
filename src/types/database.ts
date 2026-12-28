@@ -110,6 +110,18 @@ export interface Database {
         };
         Returns: undefined;
       };
+      get_registered_employees: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          id: string;
+          full_name: string;
+          division: string;
+          role: string;
+          email: string;
+          access_role: string;
+          created_at: string;
+        }[];
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

@@ -45,11 +45,11 @@ export default function SignUpScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.card}>
         <Text style={styles.title}>Daftar Akun HRIS</Text>
-        <TextInput style={styles.input} value={fullName} onChangeText={setFullName} placeholder="Nama lengkap" editable={!submitting} />
-        <TextInput style={styles.input} value={division} onChangeText={setDivision} placeholder="Divisi" editable={!submitting} />
-        <TextInput style={styles.input} value={role} onChangeText={setRole} placeholder="Jabatan / role" editable={!submitting} />
-        <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="Email" autoCapitalize="none" keyboardType="email-address" editable={!submitting} />
-        <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Password" secureTextEntry editable={!submitting} />
+        <TextInput style={styles.input} value={fullName} onChangeText={setFullName} placeholder="Nama lengkap" placeholderTextColor="#9CA3AF" editable={!submitting} />
+        <TextInput style={styles.input} value={division} onChangeText={setDivision} placeholder="Divisi" placeholderTextColor="#9CA3AF" editable={!submitting} />
+        <TextInput style={styles.input} value={role} onChangeText={setRole} placeholder="Jabatan / role" placeholderTextColor="#9CA3AF" editable={!submitting} />
+        <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="Email" placeholderTextColor="#9CA3AF" autoCapitalize="none" keyboardType="email-address" editable={!submitting} />
+        <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Password" placeholderTextColor="#9CA3AF" secureTextEntry editable={!submitting} />
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {message ? <Text style={styles.message}>{message}</Text> : null}
         <Pressable
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: "center", backgroundColor: "#F3F4F6", padding: 20 },
   card: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 24 },
   title: { fontSize: 24, fontWeight: "700", color: "#1F2937", marginBottom: 20, textAlign: "center" },
-  input: { borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 10, paddingHorizontal: 14, height: 48, marginBottom: 12 },
+  input: { borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 10, paddingHorizontal: 14, height: 48, marginBottom: 12, color: "#111827" },
   error: { color: "#B91C1C", marginBottom: 12 },
   message: { color: "#047857", marginBottom: 12 },
   button: { height: 48, borderRadius: 10, backgroundColor: "#4F46E5", justifyContent: "center", alignItems: "center" },

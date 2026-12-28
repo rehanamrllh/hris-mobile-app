@@ -42,6 +42,7 @@ export default function SignInScreen() {
           value={email}
           onChangeText={setEmail}
           placeholder="Email"
+          placeholderTextColor="#9CA3AF"
           autoCapitalize="none"
           keyboardType="email-address"
           editable={!submitting}
@@ -51,6 +52,7 @@ export default function SignInScreen() {
           value={password}
           onChangeText={setPassword}
           placeholder="Password"
+          placeholderTextColor="#9CA3AF"
           secureTextEntry
           editable={!submitting}
         />
@@ -81,7 +83,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: "center", backgroundColor: "#F3F4F6", padding: 20 },
   card: { backgroundColor: "#FFFFFF", borderRadius: 16, padding: 24 },
   title: { fontSize: 24, fontWeight: "700", color: "#1F2937", marginBottom: 20, textAlign: "center" },
-  input: { borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 10, paddingHorizontal: 14, height: 48, marginBottom: 12 },
+  input: { borderWidth: 1, borderColor: "#D1D5DB", borderRadius: 10, paddingHorizontal: 14, height: 48, marginBottom: 12, color: "#111827" },
   error: { color: "#B91C1C", marginBottom: 12 },
   button: { height: 48, borderRadius: 10, backgroundColor: "#4F46E5", justifyContent: "center", alignItems: "center" },
   buttonDisabled: { opacity: 0.65 },
